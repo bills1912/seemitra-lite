@@ -107,7 +107,8 @@ apiMaster.get('/master/satker', (c) => {
 
 apiMaster.post('/master/satker', (c) => {
   const b = isi(c);
-  const kode = teks(b.kode, 4) || teks(b.kodeBps, 4), nama = teks(b.nama, 120);
+  // kode BPS 4 angka; bila dikirim bersama kode SAKTI 6 angka (dari Auto POK), pakai kodeBps
+  const kode = teks(b.kodeBps, 10) || teks(b.kode, 10), nama = teks(b.nama, 120);
   if (!POLA_KODE_SATKER.test(kode)) throw new GagalError('Kode satker Seemitra harus 4 angka kode BPS (mis. 1220).');
   if (nama.length < 3) throw new GagalError('Nama satker wajib diisi.');
   if (cariSatker(kode)) throw new GagalError(`Satker dengan kode ${kode} sudah ada.`, 409);
