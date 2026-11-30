@@ -6,11 +6,11 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { master, kunciRahasia, konteksPengguna, konteksSatker, bukaSatker, cariSatkerId, satkerAktif } from './db.ts';
 
 export type Pengguna = {
-  id: number; username: string; nama: string; peran: 'admin' | 'operator' | 'pengamat' | 'pemilik'; boleh_ekspor: number; totp_aktif: number;
-  /** id akun Master (pemilik platform). Ada bila yang masuk adalah Master — di konsol maupun saat masuk ke satker. */
-  master?: number;
-  /** satker tempat akun berada (kosong untuk akun pemilik platform) */
+  id: number; username: string; nama: string; peran: 'admin' | 'operator' | 'pengamat'; boleh_ekspor: number; totp_aktif: number;
+  /** satker tempat akun berada */
   satker?: { kode: string; nama: string };
+  /** nama pengelola bila sesi ini dibuka dari aplikasi Master Admin (login sekali klik) */
+  lewat?: string;
 };
 export type Env = { Variables: { pengguna: Pengguna } };
 
@@ -53,14 +53,14 @@ function samaPersis(a: string, b: string) {
 }
 const ipDari = (c: Context) => ((c.req.header('x-real-ip') || (c.req.header('x-forwarded-for') ?? '').split(',')[0]) ?? '').trim().slice(0, 64) || null;
 
-/** Membuat sesi untuk pengguna satker yang sedang aktif (atau akun pemilik bila jenis = 'pemilik'). */
-export function buatSesi(c: Context, idPengguna: number, jenis: 'satker' | 'pemilik' = 'satker') {
+/** Membuat sesi untuk pengguna satker yang sedang aktif. `lewat` = nama pengelola bila dibuka dari Master Admin. */
+export function buatSesi(c: Context, idPengguna: number, lewat?: string) {
   const id = crypto.randomBytes(24).toString('base64url');
   const kini = Date.now();
-  const satkerId = jenis === 'satker' ? satkerAktif()?.id : null;
-  if (jenis === 'satker' && !satkerId) throw new Error('Sesi satker dibuat tanpa konteks satker');
-  master.prepare('INSERT INTO sesi (id, jenis, satker_id, pengguna_id, dibuat, terakhir_aktif, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, jenis, satkerId ?? null, idPengguna, kini, kini, ipDari(c), (c.req.header('user-agent') ?? '').slice(0, 300) || null);
+  const satkerId = satkerAktif()?.id;
+  if (!satkerId) throw new Error('Sesi satker dibuat tanpa konteks satker');
+  master.prepare("INSERT INTO sesi (id, jenis, satker_id, pengguna_id, dibuat, terakhir_aktif, ip, user_agent, lewat) VALUES (?, 'satker', ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, satkerId, idPengguna, kini, kini, ipDari(c), (c.req.header('user-agent') ?? '').slice(0, 300) || null, lewat ?? null);
   setCookie(c, COOKIE, `${id}.${tandaTangan(id)}`, {
     httpOnly: true,
     sameSite: 'Lax',
@@ -85,11 +85,7 @@ export function cabutSemuaSesi(idPengguna: number, kecuali?: string) {
 export function cabutSesiSatker(satkerId: number) {
   master.prepare("UPDATE sesi SET dicabut = ? WHERE jenis = 'satker' AND satker_id = ? AND dicabut IS NULL").run(Date.now(), satkerId);
 }
-export function cabutSesiPemilik(idPemilik: number, kecuali?: string) {
-  master.prepare("UPDATE sesi SET dicabut = ? WHERE jenis = 'pemilik' AND pengguna_id = ? AND dicabut IS NULL AND id <> ?").run(Date.now(), idPemilik, kecuali ?? '');
-}
-
-type BarisSesi = { id: string; jenis: string; satker_id: number | null; pengguna_id: number; dibuat: number; terakhir_aktif: number; dicabut: number | null };
+type BarisSesi = { id: string; jenis: string; satker_id: number | null; pengguna_id: number; dibuat: number; terakhir_aktif: number; dicabut: number | null; lewat: string | null };
 const tembolok = new WeakMap<Request, BarisSesi | null>();
 
 /** Membaca cookie sesi; mengembalikan baris sesi bila sah, belum dicabut, dan belum lewat batas waktu. */
@@ -100,7 +96,7 @@ export function bacaSesi(c: Context): BarisSesi | null {
   if (nilai && nilai.length <= 256) {
     const [id, ttd] = nilai.split('.');
     if (id && ttd && samaPersis(tandaTangan(id), ttd)) {
-      const s = master.prepare('SELECT id, jenis, satker_id, pengguna_id, dibuat, terakhir_aktif, dicabut FROM sesi WHERE id = ?').get(id) as BarisSesi | undefined;
+      const s = master.prepare("SELECT id, jenis, satker_id, pengguna_id, dibuat, terakhir_aktif, dicabut, lewat FROM sesi WHERE id = ? AND jenis = 'satker'").get(id) as BarisSesi | undefined;
       const kini = Date.now();
       if (s && !s.dicabut && kini - s.dibuat < MASA_SESI_JAM * MS_JAM && kini - s.terakhir_aktif < BATAS_DIAM_JAM * MS_JAM) {
         // perbarui "terakhir aktif" paling sering sekali per menit
@@ -113,29 +109,19 @@ export function bacaSesi(c: Context): BarisSesi | null {
   return hasil;
 }
 
-/** Pengguna + database satkernya dari cookie sesi. Satker yang dinonaktifkan pemilik → dianggap tidak masuk. */
-export function sesiLengkap(c: Context): { pengguna: Pengguna; penyewa: ReturnType<typeof bukaSatker> | null } | null {
+/** Pengguna + database satkernya dari cookie sesi. Satker yang dinonaktifkan → dianggap tidak masuk. */
+export function sesiLengkap(c: Context): { pengguna: Pengguna; penyewa: ReturnType<typeof bukaSatker> } | null {
   const s = bacaSesi(c);
   if (!s) return null;
-  if (s.jenis === 'pemilik') {
-    const p = master.prepare('SELECT id, username, nama FROM pemilik WHERE id = ?').get(s.pengguna_id) as { id: number; username: string; nama: string } | undefined;
-    if (!p) return null;
-    // Master yang sedang "masuk ke satker" bertindak sebagai admin satker itu (kendali penuh, tercatat atas nama Master).
-    // id dibuat NEGATIF agar tidak pernah sama dengan id pengguna mana pun di database satker.
-    const st = s.satker_id ? cariSatkerId(s.satker_id) : undefined;
-    if (st) {
-      return {
-        pengguna: { id: -p.id, username: p.username, nama: `${p.nama} (Master)`, peran: 'admin', boleh_ekspor: 1, totp_aktif: 0, master: p.id, satker: { kode: st.kode, nama: st.nama } },
-        penyewa: bukaSatker(st),
-      };
-    }
-    return { pengguna: { ...p, peran: 'pemilik', boleh_ekspor: 0, totp_aktif: 0, master: p.id }, penyewa: null };
-  }
   const satker = s.satker_id ? cariSatkerId(s.satker_id) : undefined;
   if (!satker || satker.status !== 'aktif') return null;
   const penyewa = bukaSatker(satker);
   const p = penyewa.db.prepare("SELECT id, username, nama, peran, boleh_ekspor, totp_aktif FROM pengguna WHERE id = ? AND status = 'aktif'").get(s.pengguna_id) as Pengguna | undefined;
-  return p ? { pengguna: { ...p, satker: { kode: satker.kode, nama: satker.nama } }, penyewa } : null;
+  if (!p) return null;
+  // dibuka dari Master Admin → semua catatan riwayat memakai nama "… (via Master Admin)"
+  const pengguna: Pengguna = { ...p, satker: { kode: satker.kode, nama: satker.nama } };
+  if (s.lewat) { pengguna.lewat = s.lewat; pengguna.nama = `${p.nama} (via Master Admin)`; }
+  return { pengguna, penyewa };
 }
 export function penggunaDariSesi(c: Context): Pengguna | null {
   return sesiLengkap(c)?.pengguna ?? null;
@@ -151,21 +137,12 @@ export async function wajibLogin(c: Context<Env>, next: Next) {
   const s = sesiLengkap(c);
   if (!s) return c.json({ pesan: 'Sesi berakhir, silakan masuk kembali.' }, 401);
   c.set('pengguna', s.pengguna);
-  // Master di konsol: hanya rute /api/pemilik/* — pilih "Masuk" pada satker untuk membuka datanya
-  if (!s.penyewa) {
-    if (!c.req.path.startsWith('/api/pemilik/')) return c.json({ pesan: 'Pilih satker dulu di konsol Master untuk membuka datanya.' }, 403);
-    return next();
-  }
-  // Master di dalam satker: akun & kata sandi Master dikelola dari konsol, bukan menu Akun satker
-  if (s.pengguna.master && (c.req.path.startsWith('/api/akun/') || c.req.path === '/api/ganti-sandi')) {
-    return c.json({ pesan: 'Akun Master dikelola dari konsol Master (menu Akun saya).' }, 403);
+  // dibuka dari Master Admin: kata sandi & verifikasi 2 langkah milik pemilik akun tidak boleh diubah
+  if (s.pengguna.lewat && (c.req.path === '/api/ganti-sandi' || c.req.path.startsWith('/api/akun/2fa'))) {
+    return c.json({ pesan: 'Sesi ini dibuka dari Master Admin. Kata sandi dan verifikasi 2 langkah hanya bisa diubah oleh pemilik akun.' }, 403);
   }
   // `db` & catat() selama permintaan ini menunjuk ke satker pengguna
   await konteksSatker.run(s.penyewa, () => konteksPengguna.run({ id: s.pengguna.id }, next));
-}
-export async function wajibPemilik(c: Context<Env>, next: Next) {
-  if (!c.get('pengguna')?.master) return c.json({ pesan: 'Hanya akun Master yang dapat melakukan ini.' }, 403);
-  await next();
 }
 export async function wajibAdmin(c: Context<Env>, next: Next) {
   if (c.get('pengguna')?.peran !== 'admin') return c.json({ pesan: 'Hanya admin yang dapat melakukan ini.' }, 403);

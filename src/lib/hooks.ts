@@ -4,9 +4,9 @@ import type { AnggaranPok, Pengaturan, Pengguna, StatusPok } from './types';
 import { useUmpan } from '../components/umpan';
 
 export type InfoSaya = {
-  pengguna: Pengguna | null; perluSetup: boolean; perluKodeSetup?: boolean; turnstile?: string | null; pendaftaranTerbuka?: boolean;
-  /** akun pemilik platform belum ada (didaftarkan sekali saja) */
-  bolehDaftarPemilik?: boolean;
+  pengguna: Pengguna | null; turnstile?: string | null; pendaftaranTerbuka?: boolean;
+  /** aplikasi baru: satker pertama dibuat dari aplikasi Master Admin */
+  belumAdaSatker?: boolean;
   /** satker dari tautan pendaftaran umum ?daftar=<kode> */
   satkerDaftar?: { kode: string; nama: string } | null;
 };

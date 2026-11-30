@@ -14,7 +14,7 @@ const LANGKAH = [
 ];
 
 const TANYA = [
-  ['Bagaimana menghubungkan dengan Auto POK?', 'Sambungan diatur oleh pengelola aplikasi (akun Master): admin Auto POK membuat kunci API, lalu Master mengisinya SEKALI di konsol Master (tab "Auto POK"). Setiap satker dikenali otomatis oleh Auto POK lewat kode satkernya. Setelah terhubung, tombol "Pilih dari POK" muncul di kolom kode beban anggaran (MAK) pada formulir kegiatan.'],
+  ['Bagaimana menghubungkan dengan Auto POK?', 'Sambungan diatur oleh pengelola aplikasi dari Master Admin (halaman aplikasi Seemitra Lite → tab "Integrasi Auto POK" → "Sambungkan otomatis"). Setiap satker dikenali otomatis oleh Auto POK lewat kode satkernya. Setelah terhubung, tombol "Pilih dari POK" muncul di kolom kode beban anggaran (MAK) pada formulir kegiatan.'],
   ['POK direvisi, apakah kegiatan perlu diubah?', 'Tidak. Kegiatan yang memakai "Pilih dari POK" selalu menampilkan volume, satuan, dan jumlah anggaran dari POK terbaru di halaman detail kegiatan, lengkap dengan penanda bila angkanya berubah. PDF POK revisi juga bisa diunggah dari Pengaturan → Integrasi POK.'],
   ['PPK berganti, apa yang harus diubah?', 'Cukup buka Pengaturan → Kantor & PPK, ganti nama dan NIP, lalu simpan. SPK & BAST berikutnya otomatis memakai nama baru.'],
   ['Saya ingin mengubah kalimat di SPK/BAST.', 'Buka Pengaturan → Template dokumen. Unduh template, edit di Microsoft Word (jangan hapus penanda seperti ${nama_mitra}), lalu unggah kembali. Aplikasi menguji template dulu; bila ada kesalahan, template lama tetap dipakai.'],

@@ -1,9 +1,9 @@
 export type Pengguna = {
-  id: number; username: string; nama: string; peran: 'admin' | 'operator' | 'pengamat' | 'pemilik'; status?: 'aktif' | 'menunggu'; dibuat?: string;
+  id: number; username: string; nama: string; peran: 'admin' | 'operator' | 'pengamat'; status?: 'aktif' | 'menunggu'; dibuat?: string;
   boleh_ekspor?: number; totp_aktif?: number; perlu_sandi?: number;
-  /** ada bila yang masuk adalah akun Master (di konsol atau saat masuk ke satker) */
-  master?: number;
-  /** satker tempat akun berada (kosong untuk akun Master di konsol) */
+  /** nama pengelola bila sesi dibuka dari aplikasi Master Admin */
+  lewat?: string;
+  /** satker tempat akun berada */
   satker?: { kode: string; nama: string };
 };
 

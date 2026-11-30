@@ -32,8 +32,8 @@ export function HalamanPengaturan() {
   const [param, setParam] = useSearchParams();
   const { data: saya } = useSaya();
   const admin = saya?.pengguna?.peran === 'admin';
-  // Master yang masuk ke satker: akunnya dikelola dari konsol Master, jadi tab "Akun saya" disembunyikan
-  const tabs = TAB.filter((t) => (admin || !t.admin) && !(saya?.pengguna?.master && t.id === 'akun'));
+  // sesi yang dibuka dari Master Admin: kata sandi & 2 langkah milik pemilik akun, jadi tab "Akun saya" disembunyikan
+  const tabs = TAB.filter((t) => (admin || !t.admin) && !(saya?.pengguna?.lewat && t.id === 'akun'));
   const tab = tabs.find((t) => t.id === param.get('tab'))?.id ?? tabs[0].id;
 
   return (
@@ -1041,15 +1041,15 @@ function TabPok() {
     <div className="space-y-5">
       <Kartu className="p-6">
         <h2 className="mb-1 text-lg font-bold text-stone-900">Sambungan ke Auto POK</h2>
-        <p className="mb-5 text-sm text-stone-500">Bila terhubung, <b>kode beban anggaran (MAK)</b> di formulir kegiatan bisa dipilih langsung dari POK yang berlaku, lengkap dengan volume, satuan, dan jumlah anggarannya. Setiap revisi POK otomatis terlihat di sini. Honor mitra per rincian juga dilaporkan balik ke Auto POK. <b>Alamat & kunci API diatur oleh akun Master</b>.</p>
+        <p className="mb-5 text-sm text-stone-500">Bila terhubung, <b>kode beban anggaran (MAK)</b> di formulir kegiatan bisa dipilih langsung dari POK yang berlaku, lengkap dengan volume, satuan, dan jumlah anggarannya. Setiap revisi POK otomatis terlihat di sini. Honor mitra per rincian juga dilaporkan balik ke Auto POK. <b>Sambungan diatur dari aplikasi Master Admin</b>.</p>
         {!s?.terhubung ? (
-          <div className="rounded-2xl bg-stone-50 p-4 text-sm text-stone-600">Satker ini <b>belum terhubung</b> ke Auto POK. Hubungi pengelola aplikasi (akun Master) untuk menyambungkannya.</div>
+          <div className="rounded-2xl bg-stone-50 p-4 text-sm text-stone-600">Satker ini <b>belum terhubung</b> ke Auto POK. Hubungi pengelola aplikasi untuk menyambungkannya dari Master Admin.</div>
         ) : (
           <div className="space-y-4">
             <div className={cx('flex flex-wrap items-start gap-3 rounded-2xl p-4', s.satkerTidakAda ? 'bg-amber-50 text-amber-900' : s.galat ? 'bg-rose-50 text-rose-900' : 'bg-emerald-50 text-emerald-900')}>
               <span className={cx('mt-1 size-2.5 shrink-0 rounded-full', s.satkerTidakAda ? 'bg-amber-500' : s.galat ? 'bg-rose-500' : 'bg-emerald-500')} />
               <div className="min-w-0 flex-1 text-sm">
-                <div className="font-bold">{s.satkerTidakAda ? 'POK satker ini belum ada di Auto POK' : s.galat ? 'Sambungan bermasalah — hubungi Master' : `Terhubung${s.info?.satker ? ` · ${s.info.satker.kode} ${s.info.satker.nama}` : ''}`}</div>
+                <div className="font-bold">{s.satkerTidakAda ? 'POK satker ini belum ada di Auto POK' : s.galat ? 'Sambungan bermasalah — hubungi pengelola aplikasi' : `Terhubung${s.info?.satker ? ` · ${s.info.satker.kode} ${s.info.satker.nama}` : ''}`}</div>
                 {s.satkerTidakAda ? <div className="mt-1 text-xs">Seemitra sudah terhubung ke Auto POK, tetapi Auto POK belum mengenali satker ini dari kodenya. Satker akan terhubung otomatis begitu POK-nya tersedia di Auto POK.</div> : s.galat ? <div className="mt-1">{s.galat}</div> : (
                   <div className="mt-1 text-xs">
                     POK berlaku {s.info?.tahun}: <b>{s.info?.berlaku?.nama ?? 'belum ada'}</b>{s.info?.draf && <> · ada draf <b>{s.info.draf.nama}</b> menunggu ditetapkan</>} · izin: <b>{izin ? LABEL_IZIN[izin] : '-'}</b>

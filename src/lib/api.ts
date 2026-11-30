@@ -33,7 +33,7 @@ async function minta<T>(metode: string, url: string, body?: unknown): Promise<T>
     } catch { /* bukan JSON */ }
     if (res.status === 401 && !url.startsWith('/auth')) {
       // sesi berakhir: tampilkan halaman masuk, lalu ambil ulang konfigurasi masuk (kunci Turnstile dsb.) dari server
-      queryClient.setQueryData(['saya'], (lama: Record<string, unknown> | undefined) => ({ ...(lama ?? {}), pengguna: null, perluSetup: false }));
+      queryClient.setQueryData(['saya'], (lama: Record<string, unknown> | undefined) => ({ ...(lama ?? {}), pengguna: null }));
       void queryClient.invalidateQueries({ queryKey: ['saya'] });
     }
     throw new ApiError(pesan, res.status, data);

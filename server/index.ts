@@ -11,9 +11,8 @@ import { secureHeaders } from 'hono/secure-headers';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, master, ambilPengaturan, buatCadanganOtomatis, catat, kunciRahasia, transaksi, DATA_DIR, POLA_KODE_SATKER, cariSatker, cariSatkerId, diSatker, satkerAktif, usernameTerpakai, pesanUsername, tautkanUsername, lepasUsername, type Satker } from './db.ts';
+import { db, master, ambilPengaturan, buatCadanganOtomatis, catat, kunciRahasia, transaksi, DATA_DIR, POLA_KODE_SATKER, cariSatker, cariSatkerId, diSatker, satkerAktif, pesanUsername, tautkanUsername, lepasUsername, type Satker } from './db.ts';
 import { bacaSesi, bersihkanSesi, buatSesi, cabutSesi, cocokSandi, cocokSandiTiruan, hapusSesi, hashSandi, sesiLengkap, bolehEkspor, PESAN_TANPA_IZIN_EKSPOR, wajibLogin, type Env } from './auth.ts';
-import { pemilik } from './routes/pemilik.ts';
 import { apiMaster } from './routes/master.ts';
 import { pok, sinkronPemakaian } from './routes/pok.ts';
 import { cekSandiBaru } from './sandi.ts';
@@ -105,29 +104,22 @@ const PESAN_CAPTCHA = 'Verifikasi keamanan gagal. Muat ulang halaman lalu coba l
 
 /* ---------- Login (multi-satker) ----------
  * Username unik di seluruh satker → cukup username + sandi; satker terdeteksi otomatis dari indeks master.
- * Akun PEMILIK platform disimpan di master dan hanya bisa didaftarkan SEKALI. */
-/** Kode yang wajib dimasukkan saat mendaftarkan akun pemilik (isi SETUP_TOKEN di Railway). */
-const SETUP_TOKEN = (process.env.SETUP_TOKEN ?? '').trim();
+ * Tidak ada akun Master di aplikasi ini: satker, admin satker, dan pengaturan aplikasi dikelola dari aplikasi Master Admin. */
 const samaPersis = (a: string, b: string) => {
   const x = crypto.createHash('sha256').update(a).digest(), y = crypto.createHash('sha256').update(b).digest();
   return crypto.timingSafeEqual(x, y);
 };
 const teks = (v: unknown) => (typeof v === 'string' ? v.trim() : null);
-const adaPemilik = () => Boolean(master.prepare('SELECT 1 FROM pemilik').get());
 const adaSatker = () => Boolean(master.prepare('SELECT 1 FROM satker').get());
-/** Pendaftaran pemilik wajib memakai kode setup bila sudah ada satker berjalan (atau SETUP_TOKEN diisi). */
-const perluKodePemilik = () => Boolean(SETUP_TOKEN) || adaSatker();
 
 app.get('/api/auth/saya', (c) => {
   const s = sesiLengkap(c);
-  const perluSetup = !adaPemilik() && !adaSatker(); // aplikasi benar-benar baru
+  const belumAdaSatker = !adaSatker(); // aplikasi baru: satker pertama dibuat dari Master Admin
   const satkerDaftar = c.req.query('daftar');
   const sDaftar = satkerDaftar && POLA_KODE_SATKER.test(satkerDaftar) ? cariSatker(satkerDaftar) : undefined;
   return c.json({
     pengguna: s?.pengguna ?? null,
-    perluSetup,
-    bolehDaftarPemilik: !adaPemilik(),
-    perluKodeSetup: !adaPemilik() && perluKodePemilik(),
+    belumAdaSatker,
     // pendaftaran umum hanya lewat tautan ?daftar=<kode satker> yang dibuka admin satker itu
     pendaftaranTerbuka: sDaftar?.status === 'aktif' ? diSatker(sDaftar, () => ambilPengaturan().pendaftaran_terbuka) : false,
     satkerDaftar: sDaftar?.status === 'aktif' ? { kode: sDaftar.kode, nama: sDaftar.nama } : null,
@@ -161,7 +153,6 @@ app.get('/api/auth/undangan/:token', (c) => {
 
 /**
  * Pendaftaran akun.
- * - jenis "pemilik": akun pengelola platform, HANYA SEKALI (wajib kode setup bila sudah ada satker).
  * - lewat tautan undangan satker → akun langsung aktif di satker itu dengan peran dari undangan.
  * - lewat tautan pendaftaran umum satker (?daftar=<kode>, bila dibuka admin) → status "menunggu".
  */
@@ -174,23 +165,6 @@ app.post('/api/auth/daftar', async (c) => {
   if (!nama || !username || !sandi) throw new GagalError('Semua isian wajib diisi.');
   if (nama.length > 100) throw new GagalError('Nama maksimal 100 karakter.');
   if (!/^[A-Za-z0-9._-]{3,30}$/.test(username)) throw new GagalError('Username 3–30 karakter, hanya huruf, angka, titik, garis bawah, atau strip.');
-
-  /* ---- akun pemilik (sekali saja) ---- */
-  if (body.jenis === 'pemilik') {
-    if (adaPemilik()) throw new GagalError('Akun Master sudah terdaftar (hanya boleh satu).', 403);
-    if (perluKodePemilik() && (!SETUP_TOKEN || !samaPersis(String(body.kode_setup ?? '').trim(), SETUP_TOKEN))) {
-      daftarPerIp.tambah(ip);
-      throw new GagalError(SETUP_TOKEN ? 'Kode setup salah.' : 'Pendaftaran Master memerlukan SETUP_TOKEN di pengaturan server (Railway → Variables).', 403);
-    }
-    cekSandiBaru(sandi, username, 'admin');
-    if (usernameTerpakai(username)) throw new GagalError('Username sudah dipakai. Pilih username lain.');
-    const hash = await hashSandi(sandi);
-    daftarPerIp.tambah(ip);
-    const r = master.prepare('INSERT INTO pemilik (username, nama, password_hash) VALUES (?, ?, ?)').run(username, nama, hash);
-    master.prepare('INSERT INTO riwayat_pemilik (pemilik, aksi) VALUES (?, ?)').run(nama, 'Membuat akun Master');
-    buatSesi(c, Number(r.lastInsertRowid), 'pemilik');
-    return c.json({ ok: true, masuk: true });
-  }
 
   /* ---- akun satker ---- */
   const h = cariUndangan(body.undangan);
@@ -238,7 +212,7 @@ app.post('/api/auth/daftar', async (c) => {
   });
 });
 
-/** Catatan setiap percobaan masuk (berhasil maupun gagal) — admin satker melihat miliknya, pemilik melihat semua. */
+/** Catatan setiap percobaan masuk (berhasil maupun gagal) — admin satker melihat miliknya, Master Admin melihat semua. */
 function catatMasuk(c: import('hono').Context, username: string, hasil: string, satkerId: number | null = satkerAktif()?.id ?? null) {
   master.prepare('INSERT INTO log_masuk (satker_id, username, ip, user_agent, hasil) VALUES (?, ?, ?, ?, ?)')
     .run(satkerId, username.slice(0, 64) || '-', ipKlien(c), (c.req.header('user-agent') ?? '').slice(0, 300), hasil);
@@ -273,16 +247,6 @@ app.post('/api/auth/masuk', async (c) => {
     catatMasuk(c, u, hasil, satkerId);
     return new GagalError('Username atau kata sandi salah.', 401);
   };
-
-  /* akun pemilik platform */
-  const pemilik = u ? master.prepare('SELECT id, password_hash FROM pemilik WHERE username = ? COLLATE NOCASE').get(u) as { id: number; password_hash: string } | undefined : undefined;
-  if (pemilik) {
-    if (!(await cocokSandi(sandi, pemilik.password_hash))) throw gagal(null, 'sandi salah (Master)');
-    gagalPerAkun.hapus(u);
-    buatSesi(c, pemilik.id, 'pemilik');
-    catatMasuk(c, u, 'berhasil (Master)', null);
-    return c.json({ ok: true });
-  }
 
   /* akun satker: cari satkernya lewat indeks username */
   const indeks = u ? master.prepare('SELECT satker_id FROM akun WHERE username = ? COLLATE NOCASE').get(u) as { satker_id: number } | undefined : undefined;
@@ -379,7 +343,6 @@ app.use('/api/*', async (c, next) => {
   if (dokumen) return batasDokumen(c, next);
   return next();
 });
-app.route('/api', pemilik);
 app.route('/api', pok);
 app.route('/api', akun);
 app.route('/api', data);

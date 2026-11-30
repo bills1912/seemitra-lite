@@ -11,7 +11,6 @@ import { Rekap } from './pages/Rekap';
 import { Dokumen } from './pages/Dokumen';
 import { HalamanPengaturan } from './pages/Pengaturan';
 import { Panduan } from './pages/Panduan';
-import { KonsolPemilik } from './pages/KonsolPemilik';
 import { Kosong, Tombol } from './components/ui';
 import { Compass } from 'lucide-react';
 import { Link } from 'react-router';
@@ -24,9 +23,7 @@ export default function App() {
         <motion.img src="/logo.svg" className="size-14" animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.2 }} />
       </div>
     );
-  if (!data.pengguna) return <Masuk setup={data.perluSetup} />;
-  // akun pemilik platform: hanya konsol pengelolaan satker
-  if (data.pengguna.peran === 'pemilik') return <KonsolPemilik pengguna={data.pengguna} />;
+  if (!data.pengguna) return <Masuk />;
   return (
     <Tata pengguna={data.pengguna}>
       <Routes>

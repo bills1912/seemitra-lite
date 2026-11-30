@@ -13,25 +13,24 @@ Aplikasi ini dirawat oleh orang **tanpa latar belakang IT**. Saat mengubah kode:
 - Setelah perubahan, jalankan `npm run build` (typecheck + build) sebelum commit. Railway otomatis deploy dari cabang `main`.
 
 Multi-satker (lihat komentar atas `server/db.ts`):
-- `DATA_DIR/master.db` = satker, akun pemilik, indeks username global (`akun`), sesi, log_masuk, riwayat_pemilik. Migrasi master di `MIGRASI_MASTER`.
+- `DATA_DIR/master.db` = satker, indeks username global (`akun`), sesi, log_masuk, riwayat_pemilik (riwayat tindakan Master Admin). Migrasi master di `MIGRASI_MASTER`. Tabel `pemilik` sudah tidak dipakai (kosong sejak migrasi master 3).
 - `DATA_DIR/satker/<kode>/seemitra.db` (+ `template/`, `cadangan/`) = data tiap satker. `db` otomatis menunjuk ke satker milik permintaan (AsyncLocalStorage); di luar permintaan pakai `diSatker(satker, fn)`.
 - Username unik di semua satker: setiap tambah/hapus pengguna wajib lewat `pesanUsername`/`tautkanUsername`/`lepasUsername`.
 - Id pengguna bisa sama di satker lain → apa pun yang disimpan di master (sesi, unduhan, log) selalu disertai `satker_id`.
-- Hierarki: **Master** (akun `pemilik`, satu saja, di master.db) → admin satker → operator/pengamat.
-  Di konsol, Master hanya boleh ke `/api/pemilik/*`. Lewat `POST /api/pemilik/masuk-satker` sesi Master diberi `satker_id` dan ia bertindak sebagai admin satker itu
-  (`pengguna.master` = id Master, `pengguna.id` NEGATIF agar tidak bentrok dengan id pengguna satker, nama "<nama> (Master)" di riwayat).
-  `/api/akun/*` dan `/api/ganti-sandi` ditolak untuk Master — akunnya dikelola dari konsol.
+- Hierarki: **Master Admin** (aplikasi terpisah, `bills1912/master-admin-apps`) → admin satker → operator/pengamat. TIDAK ADA akun/konsol Master di aplikasi ini.
+  Login sekali klik dari Master Admin membuat sesi biasa untuk SATU akun nyata dengan kolom `sesi.lewat` = nama pengelola →
+  `pengguna.lewat` terisi, `pengguna.nama` = "<nama> (via Master Admin)" (otomatis masuk riwayat), dan `/api/ganti-sandi` + `/api/akun/2fa*` ditolak.
 
 Integrasi Auto POK (`server/routes/pok.ts`, `src/components/Pok.tsx`):
-- SATU sambungan untuk semua satker, diatur HANYA oleh Master (konsol → tab "Auto POK"), disimpan di `master.pengaturan` kunci `autopok` (kunci API terenkripsi AES-GCM; tabel `integrasi_pok` sudah tidak dipakai). Tidak ikut cadangan & tidak pernah dikirim ke browser.
+- SATU sambungan untuk semua satker, diatur HANYA dari Master Admin (`/api/master/integrasi-pok`), disimpan di `master.pengaturan` kunci `autopok` (kunci API terenkripsi AES-GCM; tabel `integrasi_pok` sudah tidak dipakai). Tidak ikut cadangan & tidak pernah dikirim ke browser.
 - Setiap panggilan ke Auto POK membawa `X-Satker-Kode` + `X-Satker-Nama`; Auto POK yang mengenali satkernya (404 `SATKER_TIDAK_ADA` bila belum ada). Admin satker hanya melihat status, memilih MAK, mengunggah PDF POK, dan mengirim pemakaian.
 - Kegiatan menyimpan `pok_item` (kunci tetap rincian POK, sama di setiap revisi) + `pok_info` (salinan angka saat dipilih).
 - Setiap POST/PUT/DELETE di rute data menjadwalkan sinkron pemakaian honor ke Auto POK (`jadwalkanSinkron`, digabung 20 detik).
 
 Master Admin (`server/routes/master.ts`, repo `bills1912/master-admin-apps`):
 - `/api/master/*` dipanggil server Master Admin, ditandatangani HMAC-SHA256 dengan `MASTER_API_SECRET` (+ waktu ±5 menit, nonce sekali pakai). Kosong = mati (503). Dipasang SEBELUM `wajibLogin`.
-- Protokol sama dengan Auto POK: `info`, `satker` (GET/POST/PATCH), `satker/:id/pengguna` (GET; POST = buat UNDANGAN), `pengguna/:id` (PATCH, wajib `satkerId`), `riwayat`, `sso`.
-- SSO: `POST /api/master/sso` → token 60 detik → `GET /api/sso/<token>` membuat sesi Master (pemilik), opsional langsung masuk satker.
+- Protokol sama dengan Auto POK & Tempa: `info` (+ `fitur`, `multiSatker`), `satker` (GET dengan `angka` statistik/POST/PATCH), `satker/:id/pengguna` (GET; POST = buat UNDANGAN), `pengguna/:id` (PATCH, wajib `satkerId`), `riwayat`, `log-masuk`, `sesi` + `sesi/cabut`, `integrasi-pok` (GET/POST, `integrasi-pok/putus`), `sso`.
+- SSO: `POST /api/master/sso {satkerId, penggunaId?}` → token 60 detik → `GET /api/sso/<token>` membuat sesi akun itu (bawaan: admin aktif pertama), ditandai `lewat`.
 - Kode satker Seemitra (4 angka) tidak bisa diubah lewat API (dipakai sebagai nama folder data).
 
 Struktur: `server/` (API Hono + SQLite), `src/pages/` (halaman React), `src/components/ui.tsx` (komponen dasar), `templates/` (template Word bawaan).

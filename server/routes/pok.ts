@@ -226,7 +226,7 @@ export async function simpanSambungan(masukan: { url: unknown; kunci: unknown },
   const lama = ambilSambungan();
   // kunci boleh dikosongkan saat hanya mengganti alamat (pakai kunci lama)
   const kunci = String(masukan.kunci ?? '').trim() || lama?.kunci || '';
-  if (!POLA_KUNCI.test(kunci)) throw new GagalError('Kunci API tidak valid. Salin dari Auto POK → Pengaturan → Integrasi aplikasi (diawali "apok_").');
+  if (!POLA_KUNCI.test(kunci)) throw new GagalError('Kunci API tidak valid. Buat dari Master Admin → aplikasi Auto POK → Kunci integrasi (diawali "apok_"), atau pakai "Sambungkan otomatis".');
   const info = await panggil<InfoAplikasi>({ url, kunci }, '/info', { satker: null });
   if (info?.aplikasi !== 'auto-pok') throw new GagalError('Alamat ini bukan aplikasi Auto POK.');
   master.prepare("INSERT INTO pengaturan VALUES ('autopok', ?) ON CONFLICT(kunci) DO UPDATE SET nilai = excluded.nilai")

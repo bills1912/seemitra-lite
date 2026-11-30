@@ -94,6 +94,11 @@ const MIGRASI_MASTER: string[] = [
     oleh TEXT
   );
   `,
+  /* 3 — akun Master pindah ke aplikasi Master Admin: sesi bisa ditandai "lewat Master Admin", akun pemilik lama dihapus */ `
+  ALTER TABLE sesi ADD COLUMN lewat TEXT;
+  UPDATE sesi SET dicabut = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE jenis = 'pemilik' AND dicabut IS NULL;
+  DELETE FROM pemilik;
+  `,
 ];
 
 function jalankanMigrasi(d: DatabaseSync, daftar: string[], label: string) {
