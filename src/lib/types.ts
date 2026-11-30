@@ -31,6 +31,8 @@ export type BarisPok = { key: string; induk: string | null; level: 'ro' | 'kompo
 export type AnggaranPok = { tahun: number; versi: { id: number; nama: string; ditetapkan_pada: string } | null; baris: BarisPok[]; pemakaian: Record<string, { jumlah: number; volume: number; kegiatan: string[] }> };
 export type StatusPok = {
   terhubung: boolean; alamat?: string; disimpan?: string; oleh?: string; galat?: string;
+  /** Auto POK terhubung, tetapi POK satker ini belum ada di sana */
+  satkerTidakAda?: boolean;
   sinkron?: { waktu: string; hasil: { tahun: number; baris: number }[] } | null;
   info?: { izin: 'baca' | 'unggah' | 'tetapkan'; namaKunci: string; satker: { kode: string; nama: string } | null; tahun: number; tahunAktif: number; daftarTahun: number[]; berlaku: { id: number; nama: string; ditetapkan_pada: string } | null; draf: { id: number; nama: string } | null };
 };

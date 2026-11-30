@@ -1046,11 +1046,11 @@ function TabPok() {
           <div className="rounded-2xl bg-stone-50 p-4 text-sm text-stone-600">Satker ini <b>belum terhubung</b> ke Auto POK. Hubungi pengelola aplikasi (akun Master) untuk menyambungkannya.</div>
         ) : (
           <div className="space-y-4">
-            <div className={cx('flex flex-wrap items-start gap-3 rounded-2xl p-4', s.galat ? 'bg-rose-50 text-rose-900' : 'bg-emerald-50 text-emerald-900')}>
-              <span className={cx('mt-1 size-2.5 shrink-0 rounded-full', s.galat ? 'bg-rose-500' : 'bg-emerald-500')} />
+            <div className={cx('flex flex-wrap items-start gap-3 rounded-2xl p-4', s.satkerTidakAda ? 'bg-amber-50 text-amber-900' : s.galat ? 'bg-rose-50 text-rose-900' : 'bg-emerald-50 text-emerald-900')}>
+              <span className={cx('mt-1 size-2.5 shrink-0 rounded-full', s.satkerTidakAda ? 'bg-amber-500' : s.galat ? 'bg-rose-500' : 'bg-emerald-500')} />
               <div className="min-w-0 flex-1 text-sm">
-                <div className="font-bold">{s.galat ? 'Sambungan bermasalah — hubungi Master' : `Terhubung${s.info?.satker ? ` · ${s.info.satker.kode} ${s.info.satker.nama}` : ''}`}</div>
-                {s.galat ? <div className="mt-1">{s.galat}</div> : (
+                <div className="font-bold">{s.satkerTidakAda ? 'POK satker ini belum ada di Auto POK' : s.galat ? 'Sambungan bermasalah — hubungi Master' : `Terhubung${s.info?.satker ? ` · ${s.info.satker.kode} ${s.info.satker.nama}` : ''}`}</div>
+                {s.satkerTidakAda ? <div className="mt-1 text-xs">Seemitra sudah terhubung ke Auto POK, tetapi Auto POK belum mengenali satker ini dari kodenya. Satker akan terhubung otomatis begitu POK-nya tersedia di Auto POK.</div> : s.galat ? <div className="mt-1">{s.galat}</div> : (
                   <div className="mt-1 text-xs">
                     POK berlaku {s.info?.tahun}: <b>{s.info?.berlaku?.nama ?? 'belum ada'}</b>{s.info?.draf && <> · ada draf <b>{s.info.draf.nama}</b> menunggu ditetapkan</>} · izin: <b>{izin ? LABEL_IZIN[izin] : '-'}</b>
                   </div>

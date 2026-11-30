@@ -331,13 +331,13 @@ export function FormKegiatan({ data, tutup, setelahBaru }: { data: Partial<Kegia
           <IsianSaran nilai={f.satuan ?? ''} ubah={(v) => setF({ ...f, satuan: v })} saran={atur?.daftar_satuan ?? []} />
         </Kolom>
         <Kolom label="Kode beban anggaran (MAK)" className="sm:col-span-2"
-          petunjuk={statusPok.data?.terhubung ? `Terhubung ke Auto POK — pilih rincian agar volume, satuan & jumlah anggaran selalu mengikuti revisi POK ${tahunPok}.` : undefined}>
+          petunjuk={statusPok.data?.terhubung && !statusPok.data.galat ? `Terhubung ke Auto POK — pilih rincian agar volume, satuan & jumlah anggaran selalu mengikuti revisi POK ${tahunPok}.` : undefined}>
           <div className="flex gap-2">
             <Masukan value={f.mak ?? ''} className="min-w-0 flex-1 font-mono"
               // MAK diketik manual → sambungan ke rincian POK dilepas
               onChange={(e) => setF({ ...f, mak: e.target.value, ...(f.pok_item ? { pok_item: null, pok_info: null } : {}) })}
               placeholder="054.01.GG.xxxx.xxx.005.A.521213" />
-            {statusPok.data?.terhubung && <TombolPilihPok onClick={() => setPilihPok(true)} />}
+            {statusPok.data?.terhubung && !statusPok.data.galat && <TombolPilihPok onClick={() => setPilihPok(true)} />}
           </div>
           {f.pok_item && f.pok_info && <RingkasPok info={f.pok_info} lepas={() => setF({ ...f, pok_item: null, pok_info: null })} />}
         </Kolom>

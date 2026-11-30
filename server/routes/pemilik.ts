@@ -14,7 +14,7 @@ import { bacaSesi, cabutSesiPemilik, cabutSesiSatker, cocokSandi, hashSandi, waj
 import { cekSandiBaru } from '../sandi.ts';
 import { hashToken, MASA_UNDANGAN_JAM } from './sistem.ts';
 import { GagalError } from '../util.ts';
-import { daftarSambungan, hapusSambungan, simpanSambungan, ujiSambungan } from './pok.ts';
+import { hapusSambungan, simpanSambungan, statusSemuaSatker } from './pok.ts';
 
 export const pemilik = new Hono<Env>();
 pemilik.use('/pemilik/*', wajibPemilik);
@@ -63,7 +63,6 @@ function ukuranMb(kode: string) {
 /* ---------- Ringkasan: daftar satker + statistik pemakaian (angka saja) ---------- */
 pemilik.get('/pemilik/ringkasan', (c) => {
   const batas = [Date.now() - MASA_SESI_JAM * 3600e3, Date.now() - BATAS_DIAM_JAM * 3600e3];
-  const pok = daftarSambungan();
   const daftar = (master.prepare('SELECT id, kode, nama, status, dibuat FROM satker ORDER BY kode').all() as (Satker & { dibuat: string })[]).map((st) => {
     const angka = diSatker(st, () => {
       const n = (q: string) => (db.prepare(q).get() as { n: number }).n;
@@ -79,7 +78,7 @@ pemilik.get('/pemilik/ringkasan', (c) => {
     });
     const sesi = (master.prepare("SELECT COUNT(*) n FROM sesi WHERE jenis = 'satker' AND satker_id = ? AND dicabut IS NULL AND dibuat > ? AND terakhir_aktif > ?").get(st.id, ...batas) as { n: number }).n;
     const terakhir = (master.prepare("SELECT MAX(waktu) w FROM log_masuk WHERE satker_id = ? AND hasil LIKE 'berhasil%'").get(st.id) as { w: string | null }).w;
-    return { ...st, ...angka, sesi_aktif: sesi, terakhir_masuk: terakhir, ukuran_mb: ukuranMb(st.kode), pok: pok.get(st.id) ?? null };
+    return { ...st, ...angka, sesi_aktif: sesi, terakhir_masuk: terakhir, ukuran_mb: ukuranMb(st.kode) };
   });
   const p = master.prepare('SELECT nama, username FROM pemilik WHERE id = ?').get(idMaster(c));
   return c.json({ pemilik: p, satker: daftar });
@@ -171,21 +170,16 @@ pemilik.post('/pemilik/keluar-satker', (c) => {
   return c.json({ ok: true });
 });
 
-/* ---------- Integrasi Auto POK (hanya Master yang mengatur alamat & kunci API tiap satker) ---------- */
-pemilik.put('/pemilik/satker/:id/pok', async (c) => {
-  const st = satkerDariParam(c);
+/* ---------- Integrasi Auto POK: SATU sambungan untuk semua satker, satker dikenali otomatis dari kodenya ---------- */
+pemilik.get('/pemilik/pok', async (c) => c.json(await statusSemuaSatker()));
+pemilik.put('/pemilik/pok', async (c) => {
   const b = await c.req.json().catch(() => ({}));
-  const info = await simpanSambungan(st, { url: b.url, kunci: b.kunci }, `${namaMaster(c)} (Master)`);
-  catatPemilik(c, 'Hubungkan Auto POK', `${st.kode} → ${String(b.url ?? '').slice(0, 120)} (izin ${info.izin})`);
-  return c.json({ ok: true, info });
+  const info = await simpanSambungan({ url: b.url, kunci: b.kunci }, `${namaMaster(c)} (Master)`);
+  catatPemilik(c, 'Hubungkan Auto POK', `${String(b.url ?? '').slice(0, 120)} (izin ${info.izin})`);
+  return c.json({ ok: true });
 });
-pemilik.post('/pemilik/satker/:id/pok/uji', async (c) => {
-  const st = satkerDariParam(c);
-  return c.json({ ok: true, info: await ujiSambungan(st) });
-});
-pemilik.delete('/pemilik/satker/:id/pok', (c) => {
-  const st = satkerDariParam(c);
-  hapusSambungan(st, `${namaMaster(c)} (Master)`);
-  catatPemilik(c, 'Putuskan Auto POK', st.kode);
+pemilik.delete('/pemilik/pok', (c) => {
+  hapusSambungan();
+  catatPemilik(c, 'Putuskan Auto POK');
   return c.json({ ok: true });
 });
