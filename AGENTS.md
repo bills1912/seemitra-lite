@@ -22,6 +22,11 @@ Multi-satker (lihat komentar atas `server/db.ts`):
   (`pengguna.master` = id Master, `pengguna.id` NEGATIF agar tidak bentrok dengan id pengguna satker, nama "<nama> (Master)" di riwayat).
   `/api/akun/*` dan `/api/ganti-sandi` ditolak untuk Master — akunnya dikelola dari konsol.
 
+Integrasi Auto POK (`server/routes/pok.ts`, `src/components/Pok.tsx`):
+- Sambungan per satker disimpan di `pengaturan.kunci = 'autopok'` (kunci API terenkripsi AES-GCM). Baris ini TIDAK ikut cadangan & tidak pernah dikirim ke browser.
+- Kegiatan menyimpan `pok_item` (kunci tetap rincian POK, sama di setiap revisi) + `pok_info` (salinan angka saat dipilih).
+- Setiap POST/PUT/DELETE di rute data menjadwalkan sinkron pemakaian honor ke Auto POK (`jadwalkanSinkron`, digabung 20 detik).
+
 Struktur: `server/` (API Hono + SQLite), `src/pages/` (halaman React), `src/components/ui.tsx` (komponen dasar), `templates/` (template Word bawaan).
 
 Keamanan (lihat `docs/PERBAIKAN-KEAMANAN.md`):

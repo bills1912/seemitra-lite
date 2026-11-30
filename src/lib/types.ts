@@ -20,6 +20,19 @@ export type Kegiatan = {
   bulan_honor: string; bulan_kegiatan: string; seri_id: number | null; satuan: string; mak: string | null; target_petugas: number | null;
   tarif: Record<string, number>; keterangan: string | null; dihapus: string | null;
   jumlah_petugas: number; total_honor: number; total_volume: number;
+  /** kunci tetap rincian POK di Auto POK (sama di setiap revisi) */
+  pok_item?: string | null;
+  /** salinan angka POK saat rincian dipilih — pembanding bila POK direvisi */
+  pok_info?: InfoPok | null;
+};
+export type InfoPok = { mak: string | null; uraian: string | null; volume: number | null; satuan: string | null; harga: number | null; jumlah: number | null; versi: string | null; tahun: number | null };
+/** Satu baris rincian POK dari Auto POK (RO → komponen → subkomponen → akun → detail) */
+export type BarisPok = { key: string; induk: string | null; level: 'ro' | 'komponen' | 'subkomponen' | 'akun' | 'detail'; kode: string; uraian: string; volume: number | null; satuan: string; harga: number | null; jumlah: number; blokir: boolean; mak: string | null };
+export type AnggaranPok = { tahun: number; versi: { id: number; nama: string; ditetapkan_pada: string } | null; baris: BarisPok[]; pemakaian: Record<string, { jumlah: number; volume: number; kegiatan: string[] }> };
+export type StatusPok = {
+  terhubung: boolean; alamat?: string; disimpan?: string; oleh?: string; galat?: string;
+  sinkron?: { waktu: string; hasil: { tahun: number; baris: number }[] } | null;
+  info?: { izin: 'baca' | 'unggah' | 'tetapkan'; namaKunci: string; satker: { kode: string; nama: string } | null; tahun: number; tahunAktif: number; daftarTahun: number[]; berlaku: { id: number; nama: string; ditetapkan_pada: string } | null; draf: { id: number; nama: string } | null };
 };
 
 export type Petugas = {

@@ -9,6 +9,7 @@ import { api, kirimFile, segarkan, unduhFile } from '../lib/api';
 import type { Kandidat, Kegiatan, Petugas } from '../lib/types';
 import { useAksi, usePengaturan } from '../lib/hooks';
 import { useUmpan } from '../components/umpan';
+import { KartuPok } from '../components/Pok';
 import { Pilihan } from '../components/pemilih';
 import {
   AngkaHidup, AreaUnggah, Avatar, Batang, Jendela, KepalaHalaman, Kartu, Kolom, Kosong, Kotak, KotakCari, Lencana, Masukan, MasukanRupiah, Memuat, Segmen, Tombol, TombolIkon, cx,
@@ -107,6 +108,8 @@ export function DetailKegiatan() {
           </Kartu>
         ))}
       </div>
+
+      {k.pok_item && <div className="mb-6"><KartuPok k={k} /></div>}
 
       <Kartu className="overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-stone-100 p-4 lg:flex-row lg:items-center">

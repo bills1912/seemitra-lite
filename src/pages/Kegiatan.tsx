@@ -5,7 +5,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArchiveRestore, CalendarDays, CheckSquare, Copy, Pencil, Plus, Repeat, Trash2, Users, Wallet } from 'lucide-react';
 import { api, segarkan } from '../lib/api';
 import type { Kegiatan } from '../lib/types';
-import { useAksi, usePengaturan, useSaya } from '../lib/hooks';
+import { useAksi, usePengaturan, useSaya, useStatusPok } from '../lib/hooks';
+import { JendelaPilihPok, RingkasPok, TombolPilihPok } from '../components/Pok';
 import { BilahPilihan, JendelaHapusBanyak } from '../components/HapusBanyak';
 import { useUmpan } from '../components/umpan';
 import { Pilihan, PilihTanggal, PilihBulanIsian, IsianSaran } from '../components/pemilih';
@@ -241,6 +242,11 @@ export function FormKegiatan({ data, tutup, setelahBaru }: { data: Partial<Kegia
   const bayarOtomatis = bulanKegiatan ? geserBulan(bulanKegiatan, jeda) : undefined;
   const bulanBayar = bayarManual ? f.bulan_honor : bayarOtomatis;
 
+  // integrasi Auto POK: tahun anggaran = tahun pembayaran honor
+  const tahunPok = Number((bulanan ? String(f.tahun ?? '') : (bulanBayar ?? f.tanggal_selesai ?? '')).slice(0, 4)) || new Date().getFullYear();
+  const statusPok = useStatusPok();
+  const [pilihPok, setPilihPok] = useState(false);
+
   const tarifBerubah = edit && JSON.stringify(data?.tarif ?? {}) !== JSON.stringify(Object.fromEntries(Object.entries(f.tarif ?? {}).filter(([, v]) => v > 0)));
   const simpan = useAksi(
     (v: IsiForm): Promise<{ id?: number; jumlah?: number; ikutDiubah?: number }> => {
@@ -324,7 +330,23 @@ export function FormKegiatan({ data, tutup, setelahBaru }: { data: Partial<Kegia
         <Kolom label="Satuan beban kerja" petunjuk="Mis. Dokumen, Ruta, BS.">
           <IsianSaran nilai={f.satuan ?? ''} ubah={(v) => setF({ ...f, satuan: v })} saran={atur?.daftar_satuan ?? []} />
         </Kolom>
-        <Kolom label="Kode beban anggaran (MAK)" className="sm:col-span-2"><Masukan value={f.mak ?? ''} onChange={(e) => setF({ ...f, mak: e.target.value })} placeholder="054.01.GG.xxxx.xxx.005.A.521213" /></Kolom>
+        <Kolom label="Kode beban anggaran (MAK)" className="sm:col-span-2"
+          petunjuk={statusPok.data?.terhubung ? `Terhubung ke Auto POK — pilih rincian agar volume, satuan & jumlah anggaran selalu mengikuti revisi POK ${tahunPok}.` : undefined}>
+          <div className="flex gap-2">
+            <Masukan value={f.mak ?? ''} className="min-w-0 flex-1 font-mono"
+              // MAK diketik manual → sambungan ke rincian POK dilepas
+              onChange={(e) => setF({ ...f, mak: e.target.value, ...(f.pok_item ? { pok_item: null, pok_info: null } : {}) })}
+              placeholder="054.01.GG.xxxx.xxx.005.A.521213" />
+            {statusPok.data?.terhubung && <TombolPilihPok onClick={() => setPilihPok(true)} />}
+          </div>
+          {f.pok_item && f.pok_info && <RingkasPok info={f.pok_info} lepas={() => setF({ ...f, pok_item: null, pok_info: null })} />}
+        </Kolom>
+        <JendelaPilihPok buka={pilihPok} tutup={() => setPilihPok(false)} tahun={tahunPok} terpilih={f.pok_item}
+          pilih={(key, info) => setF({
+            ...f, pok_item: key, pok_info: info, mak: info.mak ?? f.mak,
+            // satuan beban kerja ikut POK bila masih bawaan/kosong
+            satuan: info.satuan && (!f.satuan || f.satuan === (atur?.daftar_satuan[0] ?? 'Dokumen')) ? info.satuan : f.satuan,
+          })} />
 
         <div className="rounded-2xl border border-stone-200 bg-stone-50/60 p-4 sm:col-span-2">
           <div className="mb-3">

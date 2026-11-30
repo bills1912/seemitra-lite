@@ -3,11 +3,11 @@ import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  AlertOctagon, Building2, Check, Copy, Link2, MessageCircle, ShieldCheck, DatabaseBackup, Download, FileText, Hash, History, KeyRound, ListChecks, Pencil, Plus, RotateCcw, Scale, Trash2, Upload, UserCog, X,
+  AlertOctagon, Building2, Check, Copy, Link2, MessageCircle, ShieldCheck, DatabaseBackup, Download, FileText, Hash, History, KeyRound, ListChecks, Pencil, Plus, RotateCcw, Scale, Trash2, Upload, UserCog, Wallet, X, RefreshCw, Unplug,
 } from 'lucide-react';
 import { api, ApiError, kirimFile, queryClient, segarkan, unduhFile } from '../lib/api';
 import type { Pengaturan, Pengguna } from '../lib/types';
-import { useAksi, usePengaturan, useSaya } from '../lib/hooks';
+import { useAksi, usePengaturan, useSaya, useStatusPok } from '../lib/hooks';
 import { useUmpan } from '../components/umpan';
 import { Pilihan } from '../components/pemilih';
 import { AreaUnggah, Avatar, Jendela, KepalaHalaman, Kartu, Kolom, Kotak, Lencana, Masukan, MasukanRupiah, Memuat, Paginasi, Saklar, Tombol, TombolIkon, cx, pegas } from '../components/ui';
@@ -20,6 +20,7 @@ const TAB = [
   { id: 'daftar', label: 'Peran & satuan', ikon: ListChecks, admin: true },
   { id: 'template', label: 'Template dokumen', ikon: FileText, admin: false },
   { id: 'pengguna', label: 'Pengguna', ikon: UserCog, admin: true },
+  { id: 'pok', label: 'Integrasi POK', ikon: Wallet, admin: true },
   { id: 'cadangan', label: 'Cadangan data', ikon: DatabaseBackup, admin: true },
   { id: 'reset', label: 'Reset data', ikon: AlertOctagon, admin: true },
   { id: 'keamanan', label: 'Keamanan', ikon: ShieldCheck, admin: true },
@@ -56,6 +57,7 @@ export function HalamanPengaturan() {
             {tab === 'daftar' && <TabDaftar />}
             {tab === 'template' && <TabTemplate admin={admin} />}
             {tab === 'pengguna' && <div className="space-y-5"><TabPengguna saya={saya?.pengguna?.id} /><PanelUndangan /><PanelKeamananAkses /></div>}
+            {tab === 'pok' && <TabPok />}
             {tab === 'cadangan' && <TabCadangan />}
             {tab === 'reset' && <TabReset />}
             {tab === 'riwayat' && <TabRiwayat />}
@@ -1012,6 +1014,105 @@ function TabKeamanan() {
         {hasil ? <p className={cx('flex items-center gap-2 text-sm font-semibold', hasil.utuh ? 'text-emerald-700' : 'text-rose-700')}>{hasil.utuh ? <Check className="size-4" /> : <AlertOctagon className="size-4" />}{hasil.pesan}</p>
           : <p className="text-sm text-stone-500">Belum diperiksa.</p>}
       </Panel>
+    </div>
+  );
+}
+
+/* ---------------------------- Integrasi Auto POK ---------------------------- */
+const LABEL_IZIN = { baca: 'Baca saja', unggah: 'Baca + unggah draf', tetapkan: 'Baca + unggah + tetapkan' } as const;
+function TabPok() {
+  const q = useStatusPok();
+  const { konfirmasi } = useUmpan();
+  const [f, setF] = useState({ url: '', kunci: '' });
+  const [ubah, setUbah] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [catatan, setCatatan] = useState('');
+  const [tetapkan, setTetapkan] = useState(false);
+  const [hasil, setHasil] = useState<{ nama: string; ditetapkan: string | null; perubahan?: Record<string, number> } | null>(null);
+  const s = q.data;
+  useEffect(() => { if (s?.alamat) setF((x) => ({ ...x, url: x.url || s.alamat! })); }, [s?.alamat]);
+  const simpan = useAksi(() => api.put<{ info: { satker: { nama: string } | null } }>('/pok/sambungan', f), {
+    sukses: (r) => `Terhubung ke Auto POK${r.info?.satker ? ` ${r.info.satker.nama}` : ''}.`,
+    setelah: () => { setUbah(false); setF((x) => ({ ...x, kunci: '' })); queryClient.invalidateQueries({ queryKey: ['pok'] }); },
+  });
+  const putus = useAksi(() => api.del('/pok/sambungan'), { sukses: 'Sambungan Auto POK diputus.', setelah: () => queryClient.invalidateQueries({ queryKey: ['pok'] }) });
+  const sinkron = useAksi(() => api.post<{ hasil: { tahun: number; baris: number }[] }>('/pok/sinkron'), {
+    sukses: (r) => `Pemakaian honor terkirim (${r.hasil.map((h) => `${h.tahun}: ${h.baris} baris`).join(', ') || 'belum ada kegiatan terhubung'}).`,
+    setelah: () => queryClient.invalidateQueries({ queryKey: ['pok', 'status'] }),
+  });
+  const unggah = useAksi(() => kirimFile<{ nama: string; ditetapkan: string | null; perubahan?: Record<string, number> }>('/pok/impor', file!, { catatan, ...(tetapkan ? { tetapkan: 'ya' } : {}) }), {
+    sukses: (r) => (r.ditetapkan ? `${r.ditetapkan} ditetapkan di Auto POK.` : `Terkirim sebagai draf "${r.nama}". Tetapkan di Auto POK agar berlaku.`),
+    setelah: (r) => { setHasil(r); setFile(null); setCatatan(''); setTetapkan(false); queryClient.invalidateQueries({ queryKey: ['pok'] }); },
+  });
+  if (q.isLoading) return <Memuat />;
+  const izin = s?.info?.izin;
+  const formSambungan = (
+    <div className="space-y-4">
+      <Kolom label="Alamat Auto POK" wajib petunjuk="Contoh: https://auto-pok-production.up.railway.app">
+        <Masukan value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} placeholder="https://…" className="font-mono" />
+      </Kolom>
+      <Kolom label="Kunci API" wajib={!s?.terhubung} petunjuk={s?.terhubung ? 'Kosongkan bila hanya mengganti alamat.' : 'Buat di Auto POK → Pengaturan → Integrasi aplikasi → Buat kunci API.'}>
+        <Masukan type="password" autoComplete="off" value={f.kunci} onChange={(e) => setF({ ...f, kunci: e.target.value.trim() })} placeholder="apok_…" className="font-mono" />
+      </Kolom>
+      <div className="flex flex-wrap gap-2">
+        <Tombol memuat={simpan.isPending} disabled={!f.url || (!s?.terhubung && !f.kunci)} onClick={() => simpan.mutate(undefined)}>Uji & simpan sambungan</Tombol>
+        {ubah && <Tombol varian="hantu" onClick={() => setUbah(false)}>Batal</Tombol>}
+      </div>
+    </div>
+  );
+  return (
+    <div className="space-y-5">
+      <Kartu className="p-6">
+        <h2 className="mb-1 text-lg font-bold text-stone-900">Sambungan ke Auto POK</h2>
+        <p className="mb-5 text-sm text-stone-500">Bila terhubung, <b>kode beban anggaran (MAK)</b> di formulir kegiatan bisa dipilih langsung dari POK yang berlaku, lengkap dengan volume, satuan, dan jumlah anggarannya. Setiap revisi POK di Auto POK otomatis terlihat di sini — tidak perlu unggah ulang. Honor mitra per rincian juga dilaporkan balik ke Auto POK (menu RPD & Realisasi).</p>
+        {!s?.terhubung ? formSambungan : (
+          <div className="space-y-4">
+            <div className={cx('flex flex-wrap items-start gap-3 rounded-2xl p-4', s.galat ? 'bg-rose-50 text-rose-900' : 'bg-emerald-50 text-emerald-900')}>
+              <span className={cx('mt-1 size-2.5 shrink-0 rounded-full', s.galat ? 'bg-rose-500' : 'bg-emerald-500')} />
+              <div className="min-w-0 flex-1 text-sm">
+                <div className="font-bold">{s.galat ? 'Sambungan bermasalah' : `Terhubung${s.info?.satker ? ` · ${s.info.satker.kode} ${s.info.satker.nama}` : ''}`}</div>
+                <div className="break-all font-mono text-xs opacity-80">{s.alamat}</div>
+                {s.galat ? <div className="mt-1">{s.galat}</div> : (
+                  <div className="mt-1 text-xs">
+                    POK berlaku {s.info?.tahun}: <b>{s.info?.berlaku?.nama ?? 'belum ada'}</b>{s.info?.draf && <> · ada draf <b>{s.info.draf.nama}</b> menunggu ditetapkan</>} · izin kunci: <b>{izin ? LABEL_IZIN[izin] : '-'}</b>
+                  </div>
+                )}
+                <div className="mt-1 text-xs opacity-70">Disimpan {s.disimpan ? tanggal(s.disimpan.slice(0, 10)) : ''} oleh {s.oleh}{s.sinkron?.waktu && <> · pemakaian honor terakhir dikirim {new Date(s.sinkron.waktu).toLocaleString('id-ID')}</>}</div>
+              </div>
+            </div>
+            {ubah ? formSambungan : (
+              <div className="flex flex-wrap gap-2">
+                <Tombol varian="kedua" ikon={<RefreshCw className="size-4" />} memuat={sinkron.isPending} onClick={() => sinkron.mutate(undefined)}>Kirim pemakaian honor sekarang</Tombol>
+                <Tombol varian="kedua" ikon={<Pencil className="size-4" />} onClick={() => setUbah(true)}>Ganti alamat/kunci</Tombol>
+                <Tombol varian="hantu" className="text-rose-600 hover:bg-rose-50" ikon={<Unplug className="size-4" />}
+                  onClick={async () => (await konfirmasi({ judul: 'Putuskan sambungan Auto POK?', pesan: 'Kegiatan yang sudah terhubung tetap menyimpan kode MAK-nya, tetapi angka POK tidak diperbarui lagi sampai disambungkan kembali.', tombol: 'Putuskan', bahaya: true })) && putus.mutate(undefined)}>Putuskan</Tombol>
+              </div>
+            )}
+          </div>
+        )}
+      </Kartu>
+
+      {s?.terhubung && !s.galat && (
+        <Kartu className="p-6">
+          <h2 className="mb-1 text-lg font-bold text-stone-900">Unggah POK (PDF SAKTI) ke Auto POK</h2>
+          <p className="mb-4 text-sm text-stone-500">File “Rincian Kertas Kerja Satker” dari SAKTI dikirim ke Auto POK dan dibaca otomatis menjadi revisi baru. {izin === 'baca' && <b className="text-amber-700">Kunci API saat ini hanya boleh membaca — minta admin Auto POK mengubah izinnya menjadi “unggah”.</b>}</p>
+          {izin !== 'baca' && (
+            <div className="space-y-4">
+              <AreaUnggah terima=".pdf,application/pdf" file={file} pilih={setFile} teks="Seret PDF POK ke sini atau klik untuk memilih (maks. 15 MB)" />
+              <Kolom label="Catatan revisi (opsional)"><Masukan value={catatan} maxLength={300} onChange={(e) => setCatatan(e.target.value)} placeholder="mis. Revisi pergeseran anggaran honor SE2026" /></Kolom>
+              {izin === 'tetapkan' && <Kotak aktif={tetapkan} ubah={setTetapkan} label={<span>Langsung <b>tetapkan</b> sebagai POK berlaku (tanpa menunggu persetujuan di Auto POK)</span>} />}
+              {s.info?.draf && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">Masih ada draf <b>{s.info.draf.nama}</b> di Auto POK. Tetapkan atau hapus draf itu dulu sebelum mengunggah POK baru.</p>}
+              <Tombol ikon={<Upload className="size-4" />} memuat={unggah.isPending} disabled={!file} onClick={() => unggah.mutate(undefined)}>Kirim ke Auto POK</Tombol>
+              {hasil && (
+                <div className="rounded-2xl bg-stone-50 p-4 text-sm">
+                  <b>{hasil.ditetapkan ?? hasil.nama}</b> {hasil.ditetapkan ? 'sudah berlaku.' : 'tersimpan sebagai draf di Auto POK.'}
+                  {hasil.perubahan && <div className="mt-1 text-xs text-stone-500">Rincian baru {hasil.perubahan.detailBaru ?? 0} · berubah {hasil.perubahan.detailUbah ?? 0} · dihapus {hasil.perubahan.detailHapus ?? 0} · total {rupiah(hasil.perubahan.totalSemula ?? 0)} → {rupiah(hasil.perubahan.totalMenjadi ?? 0)}</div>}
+                </div>
+              )}
+            </div>
+          )}
+        </Kartu>
+      )}
     </div>
   );
 }

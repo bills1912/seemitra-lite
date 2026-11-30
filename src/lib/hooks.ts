@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, segarkan } from './api';
-import type { Pengaturan, Pengguna } from './types';
+import type { AnggaranPok, Pengaturan, Pengguna, StatusPok } from './types';
 import { useUmpan } from '../components/umpan';
 
 export type InfoSaya = {
@@ -15,6 +15,12 @@ export const kodeDaftar = new URLSearchParams(window.location.search).get('dafta
 export const useSaya = () =>
   useQuery({ queryKey: ['saya'], queryFn: () => api.get<InfoSaya>(`/auth/saya${kodeDaftar ? `?daftar=${kodeDaftar}` : ''}`), staleTime: Infinity });
 
+/** Status sambungan Auto POK satker ini (tombol "Pilih dari POK" hanya muncul bila terhubung) */
+export const useStatusPok = (tahun?: number) =>
+  useQuery({ queryKey: ['pok', 'status', tahun ?? null], queryFn: () => api.get<StatusPok>(`/pok/status${tahun ? `?tahun=${tahun}` : ''}`), staleTime: 60_000 });
+/** Rincian POK berlaku dari Auto POK + pemakaian honor di satker ini */
+export const useAnggaranPok = (tahun: number, aktif = true) =>
+  useQuery({ queryKey: ['pok', 'anggaran', tahun], queryFn: () => api.get<AnggaranPok>(`/pok/anggaran?tahun=${tahun}`), staleTime: 60_000, enabled: aktif, retry: false });
 export const usePengaturan = () => useQuery({ queryKey: ['pengaturan'], queryFn: () => api.get<Pengaturan>('/pengaturan'), staleTime: 60_000 });
 
 /** Membungkus aksi simpan/hapus: tampilkan pesan sukses/gagal lalu segarkan data. */

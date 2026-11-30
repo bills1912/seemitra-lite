@@ -14,6 +14,7 @@ import path from 'node:path';
 import { db, master, ambilPengaturan, buatCadanganOtomatis, catat, kunciRahasia, transaksi, DATA_DIR, POLA_KODE_SATKER, cariSatker, cariSatkerId, diSatker, satkerAktif, usernameTerpakai, pesanUsername, tautkanUsername, lepasUsername, type Satker } from './db.ts';
 import { bacaSesi, bersihkanSesi, buatSesi, cabutSesi, cocokSandi, cocokSandiTiruan, hapusSesi, hashSandi, sesiLengkap, bolehEkspor, PESAN_TANPA_IZIN_EKSPOR, wajibLogin, type Env } from './auth.ts';
 import { pemilik } from './routes/pemilik.ts';
+import { pok, sinkronPemakaian } from './routes/pok.ts';
 import { cekSandiBaru } from './sandi.ts';
 import { cekKodeTotp } from './totp.ts';
 import { akun } from './routes/akun.ts';
@@ -69,7 +70,8 @@ const KB = 1024, MB = 1024 * KB;
 app.use('/api/auth/*', bodyLimit({ maxSize: 16 * KB, onError: terlaluBesar('16 KB') }));
 const batasCadangan = bodyLimit({ maxSize: 200 * MB, onError: terlaluBesar('200 MB') });
 const batasUmum = bodyLimit({ maxSize: 5 * MB, onError: terlaluBesar('5 MB') });
-app.use('/api/*', (c, next) => (c.req.path === '/api/cadangan/pulihkan' ? batasCadangan(c, next) : batasUmum(c, next)));
+const batasPok = bodyLimit({ maxSize: 16 * MB, onError: terlaluBesar('15 MB') });
+app.use('/api/*', (c, next) => (c.req.path === '/api/cadangan/pulihkan' ? batasCadangan(c, next) : c.req.path === '/api/pok/impor' ? batasPok(c, next) : batasUmum(c, next)));
 
 /* ---------- Cek asal permintaan (anti CSRF) ----------
  * Perubahan data (POST/PUT/DELETE) hanya diterima dari halaman aplikasi ini sendiri. */
@@ -374,6 +376,7 @@ app.use('/api/*', async (c, next) => {
   return next();
 });
 app.route('/api', pemilik);
+app.route('/api', pok);
 app.route('/api', akun);
 app.route('/api', data);
 app.route('/api', laporan);
@@ -403,6 +406,7 @@ function tugasBerkala() {
       diSatker(st, () => {
         const nama = buatCadanganOtomatis();
         (nama ? unggahCadanganLuar(nama) : pastikanCadanganLuar()).catch((e) => console.error(`[cadangan-luar ${st.kode}] gagal:`, e));
+        sinkronPemakaian().catch((e) => console.error(`[autopok ${st.kode}] sinkron gagal:`, (e as Error).message));
       });
     } catch (e) { console.error(`[cadangan ${st.kode}] gagal:`, e); }
   }

@@ -14,6 +14,8 @@ const LANGKAH = [
 ];
 
 const TANYA = [
+  ['Bagaimana menghubungkan dengan Auto POK?', 'Admin Auto POK membuat kunci API (Pengaturan → Integrasi aplikasi). Admin Seemitra membuka Pengaturan → Integrasi POK, mengisi alamat Auto POK dan kuncinya, lalu Uji & simpan. Setelah itu tombol "Pilih dari POK" muncul di kolom kode beban anggaran (MAK) pada formulir kegiatan.'],
+  ['POK direvisi, apakah kegiatan perlu diubah?', 'Tidak. Kegiatan yang memakai "Pilih dari POK" selalu menampilkan volume, satuan, dan jumlah anggaran dari POK terbaru di halaman detail kegiatan, lengkap dengan penanda bila angkanya berubah. PDF POK revisi juga bisa diunggah dari Pengaturan → Integrasi POK.'],
   ['PPK berganti, apa yang harus diubah?', 'Cukup buka Pengaturan → Kantor & PPK, ganti nama dan NIP, lalu simpan. SPK & BAST berikutnya otomatis memakai nama baru.'],
   ['Saya ingin mengubah kalimat di SPK/BAST.', 'Buka Pengaturan → Template dokumen. Unduh template, edit di Microsoft Word (jangan hapus penanda seperti ${nama_mitra}), lalu unggah kembali. Aplikasi menguji template dulu; bila ada kesalahan, template lama tetap dipakai.'],
   ['Nomor SPK seorang mitra berubah?', 'Tidak. Nomor urut diberikan sekali per mitra per bulan dan tetap sama meski dokumen dibuat ulang. Mitra yang baru ditambahkan mendapat nomor berikutnya. Gunakan “Atur ulang nomor” bila ingin menomori ulang dari 1.'],

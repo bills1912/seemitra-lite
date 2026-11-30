@@ -322,6 +322,13 @@ const MIGRASI: string[] = [
   /* 9 — undangan bisa menetapkan username (pendaftar tidak bisa menggantinya) */ `
   ALTER TABLE undangan ADD COLUMN username TEXT;
   `,
+  /* 10 — kegiatan terhubung ke rincian POK di Auto POK.
+     pok_item = kunci tetap rincian (sama di setiap revisi, jadi angka selalu mengikuti POK terbaru);
+     pok_info = salinan angka saat dipilih (JSON), untuk menandai bila POK sudah direvisi */ `
+  ALTER TABLE kegiatan ADD COLUMN pok_item TEXT;
+  ALTER TABLE kegiatan ADD COLUMN pok_info TEXT;
+  CREATE INDEX idx_kegiatan_pok ON kegiatan(pok_item);
+  `,
 ];
 
 
@@ -476,7 +483,8 @@ export function isiCadangan() {
   const tabel: Record<string, unknown[]> = {};
   for (const t of TABEL_CADANGAN) {
     // kunci sesi tidak pernah diekspor: siapa pun yang memegang file cadangan tidak bisa memalsukan login
-    const baris = db.prepare(t === 'pengaturan' ? "SELECT * FROM pengaturan WHERE kunci <> 'rahasia'" : `SELECT * FROM ${t}`).all() as Record<string, unknown>[];
+    // sambungan Auto POK (berisi kunci API) juga tidak pernah ikut file cadangan
+    const baris = db.prepare(t === 'pengaturan' ? "SELECT * FROM pengaturan WHERE kunci NOT IN ('rahasia', 'autopok')" : `SELECT * FROM ${t}`).all() as Record<string, unknown>[];
     const buang = KOLOM_RAHASIA[t] ?? [];
     tabel[t] = buang.length ? baris.map((b) => Object.fromEntries(Object.entries(b).filter(([k]) => !buang.includes(k)))) : baris;
   }
@@ -514,6 +522,7 @@ export function pulihkanCadangan(data: ReturnType<typeof isiCadangan>) {
   simpanCadanganKeFile('sebelum-pemulihan');
   // 2) Kunci sesi yang sedang berlaku dipertahankan (baris 'rahasia' dari file lama diabaikan)
   const kunciLama = db.prepare("SELECT nilai FROM pengaturan WHERE kunci = 'rahasia'").get() as { nilai: string } | undefined;
+  const sambunganPok = db.prepare("SELECT nilai FROM pengaturan WHERE kunci = 'autopok'").get() as { nilai: string } | undefined;
   const akunBaru: [string, number][] = [];
   transaksi(() => {
     db.exec('PRAGMA defer_foreign_keys = ON');
@@ -530,7 +539,7 @@ export function pulihkanCadangan(data: ReturnType<typeof isiCadangan>) {
     for (const t of TABEL_CADANGAN) {
       if (TABEL_TIDAK_DITIMPA.includes(t)) continue;
       for (const baris of (data.tabel[t] ?? []) as Record<string, unknown>[]) {
-        if (t === 'pengaturan' && baris.kunci === 'rahasia') continue;
+        if (t === 'pengaturan' && (baris.kunci === 'rahasia' || baris.kunci === 'autopok')) continue;
         const kolom = Object.keys(baris);
         if (!kolom.length) continue;
         db.prepare(`INSERT INTO ${t} (${kolom.join(',')}) VALUES (${kolom.map(() => '?').join(',')})`).run(
@@ -539,6 +548,7 @@ export function pulihkanCadangan(data: ReturnType<typeof isiCadangan>) {
       }
     }
     if (kunciLama) db.prepare("INSERT INTO pengaturan VALUES ('rahasia', ?)").run(kunciLama.nilai);
+    if (sambunganPok) db.prepare("INSERT INTO pengaturan VALUES ('autopok', ?)").run(sambunganPok.nilai);
   });
   // akun yang baru dibuat dari cadangan didaftarkan ke indeks username global
   const sk = wajibKonteks().satker;

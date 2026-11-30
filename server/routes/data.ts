@@ -7,8 +7,14 @@ import { db, catat, transaksi, ambilPengaturan, simpanCadanganKeFile, satkerAkti
 import { wajibAdmin, type Env } from '../auth.ts';
 import { akhirBulan, GagalError, geserBulan, isiNomor, labelBulan, samarkan, tersamar } from '../util.ts';
 import { bacaExcel, buatExcel } from '../excel.ts';
+import { jadwalkanSinkron } from './pok.ts';
 
 export const data = new Hono<Env>();
+// setiap perubahan kegiatan/penugasan → pemakaian honor dilaporkan ke Auto POK (bila terhubung), digabung 20 detik
+data.use('*', async (c, next) => {
+  await next();
+  if (c.req.method !== 'GET' && c.res.status < 400) jadwalkanSinkron();
+});
 
 const kosong = (v: unknown) => (v === undefined || v === '' ? null : v);
 const teks = (v: unknown) => (v === undefined || v === null ? null : String(v).trim() || null);
@@ -239,7 +245,20 @@ data.get('/mitra-ekspor', async (c) => {
 });
 
 /* =============================== KEGIATAN =============================== */
-const KOLOM_KEGIATAN = ['nama', 'singkatan', 'jenis', 'tanggal_mulai', 'tanggal_selesai', 'bulan_kegiatan', 'bulan_honor', 'satuan', 'mak', 'target_petugas', 'tarif', 'keterangan'] as const;
+const KOLOM_KEGIATAN = ['nama', 'singkatan', 'jenis', 'tanggal_mulai', 'tanggal_selesai', 'bulan_kegiatan', 'bulan_honor', 'satuan', 'mak', 'target_petugas', 'tarif', 'keterangan', 'pok_item', 'pok_info'] as const;
+
+/** Rincian POK yang dipilih dari Auto POK: kunci tetap + salinan angka saat dipilih (hanya kolom yang dikenal) */
+function nilaiPok(b: Record<string, unknown>) {
+  const item = typeof b.pok_item === 'string' && b.pok_item.trim() ? b.pok_item.trim().slice(0, 400) : null;
+  if (!item) return { pok_item: null, pok_info: null };
+  const i = (b.pok_info ?? {}) as Record<string, unknown>;
+  const angka = (v: unknown) => { const n = Number(v); return v === null || v === undefined || v === '' || !Number.isFinite(n) || n < 0 ? null : n; };
+  const t = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : null);
+  return {
+    pok_item: item,
+    pok_info: JSON.stringify({ mak: t(i.mak, 60), uraian: t(i.uraian, 300), volume: angka(i.volume), satuan: t(i.satuan, 40), harga: angka(i.harga), jumlah: angka(i.jumlah), versi: t(i.versi, 120), tahun: angka(i.tahun) }),
+  };
+}
 
 /**
  * Aturan bulan:
@@ -265,6 +284,7 @@ function nilaiKegiatan(b: Record<string, unknown>) {
     bulan_kegiatan: bulanKegiatan, bulan_honor: bulan, satuan: teks(b.satuan) ?? 'Dokumen', mak: teks(b.mak),
     target_petugas: kosong(b.target_petugas) === null ? null : Number(b.target_petugas),
     tarif: JSON.stringify(tarif), keterangan: teks(b.keterangan),
+    ...nilaiPok(b),
   };
 }
 
@@ -294,7 +314,7 @@ const SQL_KEGIATAN = `
     (SELECT COALESCE(SUM(p.volume*p.tarif),0) FROM penugasan p WHERE p.kegiatan_id = k.id) AS total_honor,
     (SELECT COALESCE(SUM(p.volume),0) FROM penugasan p WHERE p.kegiatan_id = k.id) AS total_volume
   FROM kegiatan k`;
-const parsKegiatan = (k: Record<string, unknown>) => ({ ...k, tarif: JSON.parse(String(k.tarif || '{}')) });
+const parsKegiatan = (k: Record<string, unknown>) => ({ ...k, tarif: JSON.parse(String(k.tarif || '{}')), pok_info: k.pok_info ? JSON.parse(String(k.pok_info)) : null });
 
 data.get('/kegiatan', (c) => {
   const terhapus = c.req.query('terhapus') === '1';
@@ -404,9 +424,9 @@ data.put('/kegiatan/:id', async (c) => {
     const ini = db.prepare('SELECT seri_id, tanggal_mulai FROM kegiatan WHERE id = ?').get(id) as { seri_id: number | null; tanggal_mulai: string };
     if (ini?.seri_id) {
       const r = db.prepare(
-        `UPDATE kegiatan SET nama = ?, singkatan = ?, jenis = ?, satuan = ?, mak = ?, target_petugas = ?, tarif = ?, keterangan = ?, diubah = datetime('now','localtime')
+        `UPDATE kegiatan SET nama = ?, singkatan = ?, jenis = ?, satuan = ?, mak = ?, target_petugas = ?, tarif = ?, keterangan = ?, pok_item = ?, pok_info = ?, diubah = datetime('now','localtime')
          WHERE seri_id = ? AND id <> ? AND tanggal_mulai > ? AND dihapus IS NULL`,
-      ).run(v.nama, v.singkatan, v.jenis, v.satuan, v.mak, v.target_petugas, v.tarif, v.keterangan, ini.seri_id, id, ini.tanggal_mulai);
+      ).run(v.nama, v.singkatan, v.jenis, v.satuan, v.mak, v.target_petugas, v.tarif, v.keterangan, v.pok_item, v.pok_info, ini.seri_id, id, ini.tanggal_mulai);
       ikutDiubah = Number(r.changes);
       // tarif petugas di bulan-bulan berikutnya ikut diperbarui (hanya yang masih memakai tarif lama)
       if (body.terapkan_tarif && lama) {
@@ -454,7 +474,7 @@ data.post('/kegiatan/:id/salin', async (c) => {
   const b = await c.req.json();
   const asal = db.prepare('SELECT * FROM kegiatan WHERE id = ?').get(id) as Record<string, unknown> | undefined;
   if (!asal) throw new GagalError('Kegiatan asal tidak ditemukan.', 404);
-  const v = nilaiKegiatan({ ...asal, bulan_honor: undefined, tarif: JSON.parse(String(asal.tarif)), ...b });
+  const v = nilaiKegiatan({ ...asal, bulan_honor: undefined, tarif: JSON.parse(String(asal.tarif)), pok_info: asal.pok_info ? JSON.parse(String(asal.pok_info)) : null, ...b });
   const baruId = transaksi(() => {
     const r = db
       .prepare(`INSERT INTO kegiatan (${KOLOM_KEGIATAN.join(',')}) VALUES (${KOLOM_KEGIATAN.map(() => '?').join(',')})`)
