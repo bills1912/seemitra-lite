@@ -73,7 +73,7 @@ export function Tata({ pengguna, children }: { pengguna: Pengguna; children: Rea
         {!ringkas && (
           <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.08 }} className="min-w-0 whitespace-nowrap">
             <div className="text-[17px] font-extrabold leading-tight tracking-tight text-stone-900">Seemitra <span className="text-brand-600">Lite</span></div>
-            <div className="text-xs font-medium text-stone-400">Administrasi Mitra</div>
+            <div className="max-w-[10.5rem] truncate text-xs font-medium text-stone-400" title={pengguna.satker?.nama}>{pengguna.satker?.nama ?? 'Administrasi Mitra'}</div>
           </motion.div>
         )}
       </div>
@@ -109,7 +109,7 @@ export function Tata({ pengguna, children }: { pengguna: Pengguna; children: Rea
       </nav>
       {ringkas ? (
         <div className="mb-4 flex flex-col items-center gap-2">
-          <Tip label={`${pengguna.nama} · ${pengguna.peran}`}><span className="block"><Avatar nama={pengguna.nama} /></span></Tip>
+          <Tip label={`${pengguna.nama} · ${pengguna.peran}${pengguna.satker ? ` · ${pengguna.satker.nama}` : ''}`}><span className="block"><Avatar nama={pengguna.nama} /></span></Tip>
           <Tip label="Keluar">
             <button onClick={keluar} disabled={keluarProses} className="rounded-lg p-2 text-stone-400 transition hover:bg-rose-50 hover:text-rose-600"><LogOut className="size-4" /></button>
           </Tip>
@@ -119,7 +119,7 @@ export function Tata({ pengguna, children }: { pengguna: Pengguna; children: Rea
           <Avatar nama={pengguna.nama} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-bold text-stone-800">{pengguna.nama}</div>
-            <div className="text-xs capitalize text-stone-400">{pengguna.peran}</div>
+            <div className="truncate text-xs text-stone-400"><span className="capitalize">{pengguna.peran}</span>{pengguna.satker && <> · <span title={pengguna.satker.nama}>{pengguna.satker.kode}</span></>}</div>
           </div>
           <button onClick={keluar} disabled={keluarProses} title="Keluar" className="rounded-lg p-2 text-stone-400 transition hover:bg-rose-50 hover:text-rose-600"><LogOut className="size-4" /></button>
         </div>

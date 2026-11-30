@@ -3,7 +3,7 @@
  */
 import { Hono, type Context } from 'hono';
 import crypto from 'node:crypto';
-import { db, catat, transaksi, ambilPengaturan, simpanCadanganKeFile } from '../db.ts';
+import { db, catat, transaksi, ambilPengaturan, simpanCadanganKeFile, satkerAktif } from '../db.ts';
 import { wajibAdmin, type Env } from '../auth.ts';
 import { akhirBulan, GagalError, geserBulan, isiNomor, labelBulan, samarkan, tersamar } from '../util.ts';
 import { bacaExcel, buatExcel } from '../excel.ts';
@@ -820,8 +820,10 @@ data.get('/cari', (c) => {
 const MASA_SIMPAN_UNDUHAN = 15 * 60e3;
 const JEDA_SETELAH_DIPAKAI = 60e3;
 const BATAS_TOTAL_UNDUHAN = 200 * 1024 * 1024;
-type Unduhan = { buf: Uint8Array; nama: string; tipe: string; sampai: number; pengguna: number; dipakai: boolean };
+type Unduhan = { buf: Uint8Array; nama: string; tipe: string; sampai: number; pengguna: string; dipakai: boolean };
 const unduhanSementara = new Map<string, Unduhan>();
+/** Pemilik unduhan = satker + id pengguna (id pengguna bisa sama di satker lain) */
+export const pemilikUnduhan = (id: number | undefined, satkerId = satkerAktif()?.id) => (id && satkerId ? `${satkerId}:${id}` : '');
 const bersihkanUnduhan = () => {
   const sekarang = Date.now();
   for (const [k, v] of unduhanSementara) if (v.sampai < sekarang) unduhanSementara.delete(k);
@@ -831,7 +833,7 @@ const bersihkanUnduhan = () => {
 export function siapkanUnduhan(c: Context, buf: Uint8Array, nama: string, tipe = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
   bersihkanUnduhan();
   const token = crypto.randomBytes(24).toString('hex');
-  unduhanSementara.set(token, { buf, nama, tipe, sampai: Date.now() + MASA_SIMPAN_UNDUHAN, pengguna: c.get('pengguna')?.id ?? 0, dipakai: false });
+  unduhanSementara.set(token, { buf, nama, tipe, sampai: Date.now() + MASA_SIMPAN_UNDUHAN, pengguna: pemilikUnduhan(c.get('pengguna')?.id), dipakai: false });
   return `/api/unduh/${token}/${encodeURIComponent(nama)}`;
 }
 
@@ -848,7 +850,7 @@ export function unduh(c: Context, buf: Uint8Array, nama: string, tipe?: string) 
       unduhanSementara.delete(k);
     }
     const token = crypto.randomBytes(24).toString('hex');
-    unduhanSementara.set(token, { buf, nama, tipe: jenis, sampai: Date.now() + MASA_SIMPAN_UNDUHAN, pengguna: c.get('pengguna')?.id ?? 0, dipakai: false });
+    unduhanSementara.set(token, { buf, nama, tipe: jenis, sampai: Date.now() + MASA_SIMPAN_UNDUHAN, pengguna: pemilikUnduhan(c.get('pengguna')?.id), dipakai: false });
     return c.json({ url: `/api/unduh/${token}/${encodeURIComponent(nama)}`, nama });
   }
   return kirimFile(c, buf, nama, jenis);
@@ -865,9 +867,9 @@ export function kirimFile(c: Context, buf: Uint8Array, nama: string, tipe: strin
 }
 
 /** Mengambil file sementara; hanya untuk pengguna yang memintanya. Setelah dipakai, alamat segera kedaluwarsa. */
-export function ambilUnduhan(token: string, idPengguna: number | undefined) {
+export function ambilUnduhan(token: string, pemilik: string) {
   const u = unduhanSementara.get(token);
-  if (!u || u.sampai < Date.now() || !idPengguna || u.pengguna !== idPengguna) return null;
+  if (!u || u.sampai < Date.now() || !pemilik || u.pengguna !== pemilik) return null;
   if (!u.dipakai) { u.dipakai = true; u.sampai = Math.min(u.sampai, Date.now() + JEDA_SETELAH_DIPAKAI); }
   return u;
 }

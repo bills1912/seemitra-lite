@@ -6,7 +6,7 @@
  */
 import { Hono } from 'hono';
 import QRCode from 'qrcode';
-import { db, catat } from '../db.ts';
+import { db, master, catat, satkerAktif } from '../db.ts';
 import { bacaSesi, cabutSemuaSesi, cabutSesi, cocokSandi, wajibAdmin, BATAS_DIAM_JAM, MASA_SESI_JAM, type Env } from '../auth.ts';
 import { alamatOtpauth, cekKodeTotp, rahasiaBaru } from '../totp.ts';
 import { GagalError } from '../util.ts';
@@ -22,8 +22,16 @@ function perangkat(ua: string | null) {
   const os = /Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Windows/.test(u) ? 'Windows' : /Mac OS X/.test(u) ? 'Mac' : /Linux/.test(u) ? 'Linux' : 'perangkat lain';
   return `${peramban} · ${os}`;
 }
-const SESI_BERLAKU = `s.dicabut IS NULL AND s.dibuat > ? AND s.terakhir_aktif > ?`;
-const batasWaktu = () => [Date.now() - MASA_SESI_JAM * 3600e3, Date.now() - BATAS_DIAM_JAM * 3600e3];
+/** Sesi tersimpan di master; selalu disaring ke satker ini saja (id pengguna bisa sama di satker lain). */
+const SESI_BERLAKU = `s.jenis = 'satker' AND s.satker_id = ? AND s.dicabut IS NULL AND s.dibuat > ? AND s.terakhir_aktif > ?`;
+const batasWaktu = () => [satkerAktif()!.id, Date.now() - MASA_SESI_JAM * 3600e3, Date.now() - BATAS_DIAM_JAM * 3600e3];
+/** Satu sesi milik satker ini (atau undefined) */
+const sesiSatkerIni = (id: string) => master.prepare("SELECT pengguna_id FROM sesi WHERE id = ? AND jenis = 'satker' AND satker_id = ?").get(id, satkerAktif()!.id) as { pengguna_id: number } | undefined;
+/** Nama & username pengguna diambil dari database satker */
+function lengkapiNama(rows: BarisSesi[]) {
+  const st = db.prepare('SELECT nama, username FROM pengguna WHERE id = ?');
+  return rows.flatMap((s) => { const p = st.get(s.pengguna_id) as { nama: string; username: string } | undefined; return p ? [{ ...s, ...p }] : []; });
+}
 const rapikan = (s: BarisSesi, idSaya?: string) => ({
   id: s.id, pengguna_id: s.pengguna_id, nama: s.nama, username: s.username, perangkat: perangkat(s.user_agent), ip: s.ip,
   masuk: new Date(s.dibuat).toISOString(), terakhir_aktif: new Date(s.terakhir_aktif).toISOString(), ini: s.id === idSaya,
@@ -32,7 +40,7 @@ const rapikan = (s: BarisSesi, idSaya?: string) => ({
 /* ---------- Sesi milik sendiri ---------- */
 akun.get('/akun/sesi', (c) => {
   const saya = bacaSesi(c)!;
-  const rows = db.prepare(`SELECT * FROM sesi s WHERE s.pengguna_id = ? AND ${SESI_BERLAKU} ORDER BY s.terakhir_aktif DESC`).all(c.get('pengguna').id, ...batasWaktu()) as BarisSesi[];
+  const rows = master.prepare(`SELECT * FROM sesi s WHERE s.pengguna_id = ? AND ${SESI_BERLAKU} ORDER BY s.terakhir_aktif DESC`).all(c.get('pengguna').id, ...batasWaktu()) as BarisSesi[];
   return c.json(rows.map((s) => rapikan(s, saya.id)));
 });
 akun.post('/akun/sesi/keluar-lain', (c) => {
@@ -43,7 +51,7 @@ akun.post('/akun/sesi/keluar-lain', (c) => {
 });
 akun.delete('/akun/sesi/:id', (c) => {
   const id = c.req.param('id') ?? '';
-  const s = db.prepare('SELECT pengguna_id FROM sesi WHERE id = ?').get(id) as { pengguna_id: number } | undefined;
+  const s = sesiSatkerIni(id);
   if (!s || s.pengguna_id !== c.get('pengguna').id) throw new GagalError('Sesi tidak ditemukan.', 404);
   cabutSesi(id);
   catat(c.get('pengguna').nama, 'Mengeluarkan satu perangkat');
@@ -82,15 +90,16 @@ akun.post('/akun/2fa/matikan', async (c) => {
 /* ---------- Admin: semua sesi & catatan masuk ---------- */
 akun.get('/keamanan/sesi', wajibAdmin, (c) => {
   const saya = bacaSesi(c)!;
-  const rows = db.prepare(`SELECT s.*, p.nama, p.username FROM sesi s JOIN pengguna p ON p.id = s.pengguna_id WHERE ${SESI_BERLAKU} ORDER BY s.terakhir_aktif DESC`).all(...batasWaktu()) as BarisSesi[];
-  return c.json(rows.map((s) => rapikan(s, saya.id)));
+  const rows = master.prepare(`SELECT s.* FROM sesi s WHERE ${SESI_BERLAKU} ORDER BY s.terakhir_aktif DESC`).all(...batasWaktu()) as BarisSesi[];
+  return c.json(lengkapiNama(rows).map((s) => rapikan(s, saya.id)));
 });
 akun.delete('/keamanan/sesi/:id', wajibAdmin, (c) => {
   const id = c.req.param('id') ?? '';
-  const s = db.prepare('SELECT p.nama FROM sesi s JOIN pengguna p ON p.id = s.pengguna_id WHERE s.id = ?').get(id) as { nama: string } | undefined;
-  if (!s) throw new GagalError('Sesi tidak ditemukan.', 404);
+  const s = sesiSatkerIni(id);
+  const p = s ? db.prepare('SELECT nama FROM pengguna WHERE id = ?').get(s.pengguna_id) as { nama: string } | undefined : undefined;
+  if (!s || !p) throw new GagalError('Sesi tidak ditemukan.', 404);
   cabutSesi(id);
-  catat(c.get('pengguna').nama, 'Mencabut sesi pengguna', s.nama);
+  catat(c.get('pengguna').nama, 'Mencabut sesi pengguna', p.nama);
   return c.json({ ok: true });
 });
-akun.get('/keamanan/log-masuk', wajibAdmin, (c) => c.json(db.prepare('SELECT * FROM log_masuk ORDER BY id DESC LIMIT 200').all()));
+akun.get('/keamanan/log-masuk', wajibAdmin, (c) => c.json(master.prepare('SELECT id, waktu, username, ip, user_agent, hasil FROM log_masuk WHERE satker_id = ? ORDER BY id DESC LIMIT 200').all(satkerAktif()!.id)));

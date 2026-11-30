@@ -1,6 +1,8 @@
 export type Pengguna = {
-  id: number; username: string; nama: string; peran: 'admin' | 'operator' | 'pengamat'; status?: 'aktif' | 'menunggu'; dibuat?: string;
+  id: number; username: string; nama: string; peran: 'admin' | 'operator' | 'pengamat' | 'pemilik'; status?: 'aktif' | 'menunggu'; dibuat?: string;
   boleh_ekspor?: number; totp_aktif?: number; perlu_sandi?: number;
+  /** satker tempat akun berada (kosong untuk akun pemilik platform) */
+  satker?: { kode: string; nama: string };
 };
 
 export type Mitra = {

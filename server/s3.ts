@@ -9,14 +9,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BACKUP_DIR } from './db.ts';
+import { folderCadangan, satkerAktif } from './db.ts';
 import { EKSTENSI_TERENKRIPSI } from './enkripsi.ts';
 
 const E = (k: string) => (process.env[k] ?? '').trim();
 const KONF = { endpoint: E('CADANGAN_S3_ENDPOINT').replace(/\/+$/, ''), bucket: E('CADANGAN_S3_BUCKET'), key: E('CADANGAN_S3_KEY'), rahasia: E('CADANGAN_S3_RAHASIA'), region: E('CADANGAN_S3_REGION') || 'auto', virtual: E('CADANGAN_S3_GAYA') === 'virtual' };
 export const s3Aktif = () => Boolean(KONF.endpoint && KONF.bucket && KONF.key && KONF.rahasia);
 const SIMPAN_MAKS = 90;
-const AWALAN = 'seemitra-lite/';
+/** Tiap satker punya folder sendiri di penyimpanan luar: seemitra-lite/<kode satker>/ */
+const awalan = () => `seemitra-lite/${satkerAktif()?.kode ?? 'tanpa-satker'}/`;
 
 const sha256 = (d: string | Buffer) => crypto.createHash('sha256').update(d).digest('hex');
 const hmac = (k: Buffer | string, d: string) => crypto.createHmac('sha256', k).update(d).digest();
@@ -51,7 +52,7 @@ async function permintaan(metode: string, kunciObjek: string, query: Record<stri
 /** Mengirim satu file cadangan terenkripsi ke penyimpanan luar, lalu menghapus salinan lama (> 90). */
 export async function unggahCadanganLuar(nama: string) {
   if (!s3Aktif() || !nama.endsWith(EKSTENSI_TERENKRIPSI)) return false;
-  await permintaan('PUT', AWALAN + nama, {}, fs.readFileSync(path.join(BACKUP_DIR, nama)));
+  await permintaan('PUT', awalan() + nama, {}, fs.readFileSync(path.join(folderCadangan(), nama)));
   const daftar = await daftarCadanganLuar();
   for (const k of daftar.slice(0, Math.max(0, daftar.length - SIMPAN_MAKS))) await permintaan('DELETE', k);
   console.log(`[cadangan-luar] ${nama} terkirim (${daftar.length} salinan di penyimpanan luar)`);
@@ -60,15 +61,15 @@ export async function unggahCadanganLuar(nama: string) {
 
 export async function daftarCadanganLuar(): Promise<string[]> {
   if (!s3Aktif()) return [];
-  const xml = await (await permintaan('GET', '', { 'list-type': '2', prefix: AWALAN })).text();
+  const xml = await (await permintaan('GET', '', { 'list-type': '2', prefix: awalan() })).text();
   return [...xml.matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1]).sort();
 }
 
 /** Memastikan cadangan otomatis terbaru sudah ada di penyimpanan luar (mis. setelah server baru dinyalakan). */
 export async function pastikanCadanganLuar() {
   if (!s3Aktif()) return;
-  const terbaru = fs.readdirSync(BACKUP_DIR).filter((f) => f.startsWith('otomatis-') && f.endsWith(EKSTENSI_TERENKRIPSI)).sort().pop();
+  const terbaru = fs.readdirSync(folderCadangan()).filter((f) => f.startsWith('otomatis-') && f.endsWith(EKSTENSI_TERENKRIPSI)).sort().pop();
   if (!terbaru) return;
   const ada = await daftarCadanganLuar();
-  if (!ada.includes(AWALAN + terbaru)) await unggahCadanganLuar(terbaru);
+  if (!ada.includes(awalan() + terbaru)) await unggahCadanganLuar(terbaru);
 }

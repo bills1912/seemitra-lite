@@ -3,8 +3,17 @@ import { api, segarkan } from './api';
 import type { Pengaturan, Pengguna } from './types';
 import { useUmpan } from '../components/umpan';
 
+export type InfoSaya = {
+  pengguna: Pengguna | null; perluSetup: boolean; perluKodeSetup?: boolean; turnstile?: string | null; pendaftaranTerbuka?: boolean;
+  /** akun pemilik platform belum ada (didaftarkan sekali saja) */
+  bolehDaftarPemilik?: boolean;
+  /** satker dari tautan pendaftaran umum ?daftar=<kode> */
+  satkerDaftar?: { kode: string; nama: string } | null;
+};
+/** Kode satker dari tautan pendaftaran umum: https://alamat-aplikasi/?daftar=1220 */
+export const kodeDaftar = new URLSearchParams(window.location.search).get('daftar')?.replace(/\D/g, '').slice(0, 4) ?? '';
 export const useSaya = () =>
-  useQuery({ queryKey: ['saya'], queryFn: () => api.get<{ pengguna: Pengguna | null; perluSetup: boolean; perluKodeSetup?: boolean; turnstile?: string | null; pendaftaranTerbuka?: boolean }>('/auth/saya'), staleTime: Infinity });
+  useQuery({ queryKey: ['saya'], queryFn: () => api.get<InfoSaya>(`/auth/saya${kodeDaftar ? `?daftar=${kodeDaftar}` : ''}`), staleTime: Infinity });
 
 export const usePengaturan = () => useQuery({ queryKey: ['pengaturan'], queryFn: () => api.get<Pengaturan>('/pengaturan'), staleTime: 60_000 });
 

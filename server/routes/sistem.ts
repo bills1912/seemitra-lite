@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { Hono } from 'hono';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, ambilPengaturan, simpanPengaturan, catat, transaksi, isiCadangan, pulihkanCadangan, validasiCadangan, bacaIsiCadangan, verifikasiRiwayat, GagalCadangan, BACKUP_DIR, TEMPLATE_DIR, PENGATURAN_AWAL } from '../db.ts';
+import { db, ambilPengaturan, simpanPengaturan, catat, transaksi, isiCadangan, pulihkanCadangan, validasiCadangan, bacaIsiCadangan, verifikasiRiwayat, GagalCadangan, folderCadangan, folderTemplate, PENGATURAN_AWAL, pesanUsername, tautkanUsername, lepasUsername, usernameTerpakai, satkerAktif } from '../db.ts';
 import { adaKunciServer, EKSTENSI_TERENKRIPSI, kunciDenganSandi } from '../enkripsi.ts';
 import { s3Aktif } from '../s3.ts';
 import { cekSandiBaru } from '../sandi.ts';
@@ -90,10 +90,14 @@ sistem.post('/pengguna', wajibAdmin, async (c) => {
   const peranBaru = peranDari(b.peran);
   cekSandiBaru(sandi, username, peranBaru);
   const hash = await hashSandi(sandi);
+  // username unik di SEMUA satker → dipesan dulu di indeks master
+  try { pesanUsername(username); } catch { throw new GagalError('Username sudah dipakai (mungkin oleh satker lain).'); }
   try {
-    db.prepare('INSERT INTO pengguna (username, nama, password_hash, peran, boleh_ekspor) VALUES (?, ?, ?, ?, ?)').run(
+    const r = db.prepare('INSERT INTO pengguna (username, nama, password_hash, peran, boleh_ekspor) VALUES (?, ?, ?, ?, ?)').run(
       username, nama, hash, peranBaru, b.boleh_ekspor === false ? 0 : 1);
+    tautkanUsername(username, Number(r.lastInsertRowid));
   } catch {
+    lepasUsername(username);
     throw new GagalError('Username sudah dipakai.');
   }
   catat(c.get('pengguna').nama, 'Tambah pengguna', username);
@@ -134,8 +138,12 @@ sistem.delete('/pengguna/:id', wajibAdmin, (c) => {
   if (id === c.get('pengguna').id) throw new GagalError('Anda tidak dapat menghapus akun sendiri.');
   const sisa = (db.prepare("SELECT COUNT(*) n FROM pengguna WHERE peran = 'admin' AND id <> ?").get(id) as { n: number }).n;
   if (!sisa) throw new GagalError('Harus ada minimal satu admin.');
+  const u = db.prepare('SELECT username FROM pengguna WHERE id = ?').get(id) as { username: string } | undefined;
+  if (!u) throw new GagalError('Pengguna tidak ditemukan.', 404);
   db.prepare('DELETE FROM pengguna WHERE id = ?').run(id);
-  catat(c.get('pengguna').nama, 'Hapus pengguna', String(id));
+  cabutSemuaSesi(id);
+  lepasUsername(u.username); // username boleh dipakai lagi
+  catat(c.get('pengguna').nama, 'Hapus pengguna', u.username);
   return c.json({ ok: true });
 });
 sistem.post('/pengguna/:id/setujui', wajibAdmin, (c) => {
@@ -149,6 +157,8 @@ sistem.post('/pengguna/:id/setujui', wajibAdmin, (c) => {
  * Token acak 32 byte dikirim SEKALI ke admin (untuk dibagikan lewat WhatsApp dsb.), server hanya menyimpan hash-nya. */
 export const MASA_UNDANGAN_JAM = 72;
 export const hashToken = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
+/** Tautan undangan diawali kode satker ("1220.xxxx") supaya server langsung tahu satker tujuannya. Hanya bagian acak yang di-hash. */
+const tokenSatker = (t: string) => `${satkerAktif()!.kode}.${t}`;
 sistem.get('/undangan', wajibAdmin, (c) => c.json(db.prepare(
   "SELECT id, peran, untuk, username, dibuat_oleh, dibuat, kedaluwarsa FROM undangan WHERE dipakai IS NULL AND kedaluwarsa > datetime('now','localtime') ORDER BY id DESC",
 ).all()));
@@ -167,7 +177,7 @@ sistem.post('/undangan', wajibAdmin, async (c) => {
   db.prepare(`INSERT INTO undangan (hash_token, peran, untuk, username, dibuat_oleh, kedaluwarsa) VALUES (?, ?, ?, ?, ?, datetime('now','localtime', '+${MASA_UNDANGAN_JAM} hours'))`)
     .run(hashToken(token), peran, untuk, username || null, c.get('pengguna').nama);
   catat(c.get('pengguna').nama, 'Buat undangan pendaftaran', `${peran}${untuk ? ` untuk ${untuk}` : ''}${username ? ` (${username})` : ''}`);
-  return c.json({ token, jam: MASA_UNDANGAN_JAM });
+  return c.json({ token: tokenSatker(token), jam: MASA_UNDANGAN_JAM });
 });
 /* ---------- Undangan massal: unggah daftar pegawai (Excel/CSV) ----------
  * Alur: unggah file → PRATINJAU (server hanya membaca & memeriksa, tidak menyimpan apa pun)
@@ -195,7 +205,7 @@ function periksaUsername(u: string, dipakai: Set<string>): string | null {
   if (!POLA_USERNAME.test(u)) return 'Username 3–30 karakter: huruf, angka, titik, garis bawah, atau strip (tanpa spasi).';
   const k = u.toLowerCase();
   if (dipakai.has(k)) return 'Username ganda di daftar ini.';
-  if (db.prepare('SELECT 1 FROM pengguna WHERE username = ? COLLATE NOCASE').get(u)) return 'Username sudah dipakai akun lain.';
+  if (usernameTerpakai(u) || db.prepare('SELECT 1 FROM pengguna WHERE username = ? COLLATE NOCASE').get(u)) return 'Username sudah dipakai akun lain.';
   if (db.prepare("SELECT 1 FROM undangan WHERE username = ? COLLATE NOCASE AND dipakai IS NULL AND kedaluwarsa > datetime('now','localtime')").get(u)) return 'Username sudah dipesan undangan lain yang masih berlaku.';
   return null;
 }
@@ -269,7 +279,7 @@ sistem.post('/undangan/massal', wajibAdmin, async (c) => {
     return baris.map((r) => {
       const token = crypto.randomBytes(32).toString('base64url');
       st.run(hashToken(token), r.peran, r.nama, r.username, oleh);
-      return { nama: r.nama, username: r.username, peran: r.peran, no_wa: r.no_wa || null, token };
+      return { nama: r.nama, username: r.username, peran: r.peran, no_wa: r.no_wa || null, token: tokenSatker(token) };
     });
   });
   const kedaluwarsa = (db.prepare(`SELECT datetime('now','localtime', '+${MASA_UNDANGAN_JAM} hours') k`).get() as { k: string }).k;
@@ -327,7 +337,7 @@ sistem.get('/template', (c) =>
   c.json({
     penanda: PENANDA,
     status: Object.fromEntries(JENIS_TEMPLATE.map((j) => {
-      const f = path.join(TEMPLATE_DIR, `${j}.docx`);
+      const f = path.join(folderTemplate(), `${j}.docx`);
       return [j, fs.existsSync(f) ? { khusus: true, diubah: fs.statSync(f).mtime.toISOString() } : { khusus: false }];
     })),
   }),
@@ -353,13 +363,13 @@ sistem.post('/template/:jenis', wajibAdmin, async (c) => {
   } catch (e) {
     throw e instanceof GagalError ? e : new GagalError('File tidak dapat dibaca sebagai dokumen Word (.docx).');
   }
-  fs.writeFileSync(path.join(TEMPLATE_DIR, `${j}.docx`), buf);
+  fs.writeFileSync(path.join(folderTemplate(), `${j}.docx`), buf);
   catat(c.get('pengguna').nama, 'Ganti template', j.toUpperCase());
   return c.json({ ok: true });
 });
 sistem.delete('/template/:jenis', wajibAdmin, (c) => {
   const j = jenisValid(c.req.param('jenis') ?? '');
-  fs.rmSync(path.join(TEMPLATE_DIR, `${j}.docx`), { force: true });
+  fs.rmSync(path.join(folderTemplate(), `${j}.docx`), { force: true });
   catat(c.get('pengguna').nama, 'Kembalikan template bawaan', j.toUpperCase());
   return c.json({ ok: true });
 });
@@ -372,13 +382,13 @@ const sandiCadangan = (v: unknown) => {
 };
 const tglFile = () => new Date().toISOString().slice(0, 10);
 const fileCadanganServer = (nama: unknown) => {
-  const f = path.join(BACKUP_DIR, path.basename(String(nama ?? '')));
+  const f = path.join(folderCadangan(), path.basename(String(nama ?? '')));
   if (!/\.(json|seemitra-backup)$/.test(f) || !fs.existsSync(f)) throw new GagalError('File cadangan tidak ditemukan.', 404);
   return f;
 };
 sistem.get('/cadangan', wajibAdmin, (c) => {
-  const daftar = fs.readdirSync(BACKUP_DIR).filter((f) => f.endsWith('.json') || f.endsWith(EKSTENSI_TERENKRIPSI)).sort().reverse()
-    .map((f) => ({ nama: f, ukuran: fs.statSync(path.join(BACKUP_DIR, f)).size, waktu: fs.statSync(path.join(BACKUP_DIR, f)).mtime.toISOString(), terenkripsi: f.endsWith(EKSTENSI_TERENKRIPSI) }));
+  const daftar = fs.readdirSync(folderCadangan()).filter((f) => f.endsWith('.json') || f.endsWith(EKSTENSI_TERENKRIPSI)).sort().reverse()
+    .map((f) => ({ nama: f, ukuran: fs.statSync(path.join(folderCadangan(), f)).size, waktu: fs.statSync(path.join(folderCadangan(), f)).mtime.toISOString(), terenkripsi: f.endsWith(EKSTENSI_TERENKRIPSI) }));
   const uji = db.prepare("SELECT nilai FROM pengaturan WHERE kunci = 'uji_pemulihan'").get() as { nilai: string } | undefined;
   return c.json({ daftar, enkripsi_otomatis: adaKunciServer(), salinan_luar: s3Aktif(), uji_terakhir: uji ? JSON.parse(uji.nilai) : null });
 });

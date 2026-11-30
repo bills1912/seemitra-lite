@@ -1,6 +1,6 @@
 /** BERANDA & REKAP HONOR BULANAN */
 import { Hono } from 'hono';
-import { db } from '../db.ts';
+import { db, master, satkerAktif } from '../db.ts';
 import type { Env } from '../auth.ts';
 import { mitraLewatSbml, sbmlBulan, unduh } from './data.ts';
 import { catat } from '../db.ts';
@@ -187,7 +187,7 @@ laporan.get('/beranda', (c) => {
        GROUP BY pengguna HAVING COUNT(*) > ?`,
     ).all(...AKSI_EKSPOR, batasEkspor) as { pengguna: string; n: number }[];
     for (const b of banyak) perhatian.unshift({ jenis: 'bahaya', judul: `${b.pengguna} mengekspor data ${b.n}× hari ini`, detail: `Melebihi batas wajar ${batasEkspor}×/hari. Periksa riwayat aktivitas bila ini tidak biasa.`, tautan: '/pengaturan?tab=riwayat' });
-    const gagalMasuk = satu("SELECT COUNT(*) n FROM log_masuk WHERE waktu > datetime('now','localtime','-1 hour') AND hasil NOT LIKE 'berhasil%' AND hasil NOT LIKE 'sandi benar%'");
+    const gagalMasuk = (master.prepare("SELECT COUNT(*) n FROM log_masuk WHERE satker_id = ? AND waktu > datetime('now','localtime','-1 hour') AND hasil NOT LIKE 'berhasil%' AND hasil NOT LIKE 'sandi benar%'").get(satkerAktif()!.id) as { n: number }).n;
     if (gagalMasuk > 20) perhatian.unshift({ jenis: 'bahaya', judul: `${gagalMasuk} percobaan masuk gagal dalam 1 jam terakhir`, detail: 'Kemungkinan ada yang mencoba menebak kata sandi. Lihat Pengaturan → Keamanan.', tautan: '/pengaturan?tab=keamanan' });
     const uji = db.prepare("SELECT nilai FROM pengaturan WHERE kunci = 'uji_pemulihan'").get() as { nilai: string } | undefined;
     const hariUji = uji ? (Date.now() - new Date(JSON.parse(uji.nilai).waktu).getTime()) / 864e5 : Infinity;

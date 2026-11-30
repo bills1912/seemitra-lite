@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
-import { db, ambilPengaturan, catat, TEMPLATE_DIR, transaksi } from '../db.ts';
+import { db, ambilPengaturan, catat, folderTemplate, transaksi } from '../db.ts';
 import { wajibAdmin, type Env } from '../auth.ts';
 import { rekapBulan } from './laporan.ts';
 import { unduh } from './data.ts';
@@ -23,7 +23,7 @@ export type JenisTemplate = (typeof JENIS_TEMPLATE)[number];
 const FOLDER_BAWAAN = path.resolve(import.meta.dirname, '../../templates');
 
 export const fileTemplate = (jenis: JenisTemplate) => {
-  const khusus = path.join(TEMPLATE_DIR, `${jenis}.docx`);
+  const khusus = path.join(folderTemplate(), `${jenis}.docx`);
   return fs.existsSync(khusus) ? khusus : path.join(FOLDER_BAWAAN, `${jenis}.docx`);
 };
 export const fileTemplateBawaan = (jenis: JenisTemplate) => path.join(FOLDER_BAWAAN, `${jenis}.docx`);

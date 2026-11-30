@@ -7,25 +7,29 @@ import { Turnstile, type PeganganTurnstile } from '../components/Turnstile';
 import { Kredit } from '../components/Kredit';
 import { IlustrasiMasuk } from '../components/IlustrasiMasuk';
 import { LatarAnimasi } from '../components/LatarAnimasi';
-import { useSaya } from '../lib/hooks';
+import { kodeDaftar, useSaya } from '../lib/hooks';
 
 type Mode = 'masuk' | 'daftar' | 'terkirim' | 'kode';
 
 /**
  * Halaman masuk & pendaftaran.
  * - Selalu dibuka di halaman MASUK; ada tautan ke halaman DAFTAR.
- * - Pendaftar pertama (saat aplikasi masih kosong) otomatis menjadi admin.
- * - Pendaftar berikutnya menunggu persetujuan admin.
+ * - Multi-satker: pendaftar pertama (aplikasi masih kosong) menjadi PEMILIK platform — sekali saja.
+ *   Pada aplikasi yang sudah berjalan, akun pemilik dibuat lewat /?pemilik=daftar + kode setup.
+ * - Akun satker dibuat lewat tautan undangan (berisi kode satker) atau tautan pendaftaran umum /?daftar=<kode>.
  */
 /** Token undangan dari tautan admin: https://alamat-aplikasi/?undangan=xxxx */
 const tokenUndangan = new URLSearchParams(window.location.search).get('undangan') ?? '';
+/** Tautan khusus pendaftaran akun pemilik: https://alamat-aplikasi/?pemilik=daftar */
+const mintaPemilik = new URLSearchParams(window.location.search).get('pemilik') === 'daftar';
+type InfoUndangan = { sah: boolean; peran?: string; untuk?: string | null; username?: string | null; satker?: { kode: string; nama: string } };
 
 export function Masuk({ setup }: { setup: boolean }) {
-  const [mode, setMode] = useState<Mode>(tokenUndangan ? 'daftar' : 'masuk');
-  const [undangan, setUndangan] = useState<{ sah: boolean; peran?: string; untuk?: string | null; username?: string | null } | null>(null);
+  const [mode, setMode] = useState<Mode>(tokenUndangan || mintaPemilik || kodeDaftar ? 'daftar' : 'masuk');
+  const [undangan, setUndangan] = useState<InfoUndangan | null>(null);
   useEffect(() => {
     if (!tokenUndangan) return;
-    api.get<{ sah: boolean; peran?: string; untuk?: string | null; username?: string | null }>(`/auth/undangan/${encodeURIComponent(tokenUndangan)}`)
+    api.get<InfoUndangan>(`/auth/undangan/${encodeURIComponent(tokenUndangan)}`)
       .then((u) => { setUndangan(u); if (!u.sah) setMode('masuk'); if (u.sah) setF((x) => ({ ...x, nama: x.nama || (u.untuk ?? ''), username: u.username || x.username })); })
       .catch(() => { setUndangan({ sah: false }); setMode('masuk'); });
   }, []);
@@ -40,7 +44,14 @@ export function Masuk({ setup }: { setup: boolean }) {
   const perluKode = Boolean(saya?.perluKodeSetup);
   // pendaftaran umum ditutup (bawaan): tombol daftar hanya muncul bila ada undangan sah / aplikasi masih kosong
   const usernameTetap = mode === 'daftar' && Boolean(undangan?.sah && undangan.username);
-  const bolehDaftar = setup || Boolean(saya?.pendaftaranTerbuka) || Boolean(undangan?.sah);
+  // akun pemilik platform: saat aplikasi masih kosong, atau lewat /?pemilik=daftar selama belum ada pemilik
+  const daftarPemilik = !tokenUndangan && (setup || (mintaPemilik && Boolean(saya?.bolehDaftarPemilik)));
+  const satkerTerbuka = !tokenUndangan && saya?.pendaftaranTerbuka ? saya.satkerDaftar ?? null : null;
+  const bolehDaftar = daftarPemilik || Boolean(satkerTerbuka) || Boolean(undangan?.sah);
+  // tautan daftar yang ternyata tidak berlaku (pemilik sudah ada / pendaftaran satker ditutup) → kembali ke halaman masuk
+  useEffect(() => {
+    if (konfigSiap && !tokenUndangan && mode === 'daftar' && !bolehDaftar) setMode('masuk');
+  }, [konfigSiap, bolehDaftar, mode]);
   const [token, setToken] = useState('');
   // verifikasi 2 langkah: setelah sandi benar, server memberi tiket 5 menit lalu meminta kode 6 angka
   const [tiket, setTiket] = useState('');
@@ -67,9 +78,12 @@ export function Masuk({ setup }: { setup: boolean }) {
         await api.post('/auth/masuk-2fa', { tiket, kode });
         await queryClient.invalidateQueries({ queryKey: ['saya'] });
       } else {
-        const r = await api.post<{ ok: boolean; masuk: boolean }>('/auth/daftar', { nama: f.nama, username: f.username, sandi: f.sandi, turnstile: token, kode_setup: f.kode, undangan: tokenUndangan || undefined });
+        const r = await api.post<{ ok: boolean; masuk: boolean }>('/auth/daftar', {
+          nama: f.nama, username: f.username, sandi: f.sandi, turnstile: token, kode_setup: f.kode,
+          jenis: daftarPemilik ? 'pemilik' : undefined, undangan: tokenUndangan || undefined, satker: satkerTerbuka?.kode,
+        });
+        if (window.location.search) window.history.replaceState(null, '', '/');
         if (r.masuk) {
-          if (tokenUndangan) window.history.replaceState(null, '', '/');
           await queryClient.invalidateQueries({ queryKey: ['saya'] });
         }
         else ganti('terkirim');
@@ -144,13 +158,25 @@ export function Masuk({ setup }: { setup: boolean }) {
               <div className="mb-3">
                 {mode === 'masuk' && <p className="mb-1 text-sm font-semibold text-brand-600">Selamat datang kembali 👋</p>}
                 <h2 className="text-2xl font-extrabold tracking-tight text-stone-900">{mode === 'masuk' ? 'Masuk ke akun Anda' : mode === 'kode' ? 'Verifikasi 2 langkah' : 'Daftar akun baru'}</h2>
-                <p className="text-sm text-stone-500">{mode === 'masuk' ? 'Gunakan username dan kata sandi Anda.' : mode === 'kode' ? 'Buka aplikasi autentikator di HP Anda, lalu ketik 6 angka untuk Seemitra Lite.' : setup ? 'Akun pertama otomatis menjadi admin.' : undangan?.sah ? 'Akun langsung aktif setelah dibuat.' : 'Akun baru aktif setelah disetujui admin.'}</p>
+                <p className="text-sm text-stone-500">{mode === 'masuk' ? 'Gunakan username dan kata sandi Anda.' : mode === 'kode' ? 'Buka aplikasi autentikator di HP Anda, lalu ketik 6 angka untuk Seemitra Lite.' : daftarPemilik ? 'Akun pemilik mengelola daftar satker. Hanya bisa dibuat sekali.' : undangan?.sah ? 'Akun langsung aktif setelah dibuat.' : 'Akun baru aktif setelah disetujui admin.'}</p>
               </div>
 
               {mode === 'daftar' && !setup && undangan?.sah && (
                 <div className="flex gap-3 rounded-2xl bg-brand-50 p-4 text-sm text-brand-800">
                   <MailOpen className="size-5 shrink-0" />
-                  <p>Anda diundang sebagai <b>{undangan.peran === 'admin' ? 'Admin' : undangan.peran === 'pengamat' ? 'Pengamat' : 'Operator'}</b>. Buat username dan kata sandi Anda sendiri di bawah ini.</p>
+                  <p>Anda diundang sebagai <b>{undangan.peran === 'admin' ? 'Admin' : undangan.peran === 'pengamat' ? 'Pengamat' : 'Operator'}</b>{undangan.satker && <> di <b>{undangan.satker.nama}</b></>}. Buat {undangan.username ? 'kata sandi' : 'username dan kata sandi'} Anda sendiri di bawah ini.</p>
+                </div>
+              )}
+              {mode === 'daftar' && satkerTerbuka && (
+                <div className="flex gap-3 rounded-2xl bg-brand-50 p-4 text-sm text-brand-800">
+                  <MailOpen className="size-5 shrink-0" />
+                  <p>Mendaftar di <b>{satkerTerbuka.nama}</b> ({satkerTerbuka.kode}). Akun aktif setelah disetujui admin satker.</p>
+                </div>
+              )}
+              {mode === 'daftar' && daftarPemilik && (
+                <div className="flex gap-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
+                  <Sparkles className="size-5 shrink-0" />
+                  <p>Anda membuat akun <b>pemilik platform</b>. Pemilik membuat satker dan mengundang admin tiap satker, tetapi tidak membuka data mitra satker.</p>
                 </div>
               )}
               {tokenUndangan && undangan && !undangan.sah && (
@@ -162,7 +188,7 @@ export function Masuk({ setup }: { setup: boolean }) {
               {setup && mode === 'masuk' && (
                 <div className="flex gap-3 rounded-2xl bg-brand-50 p-4 text-sm text-brand-800">
                   <Sparkles className="size-5 shrink-0" />
-                  <p>Aplikasi ini belum memiliki akun. <button type="button" onClick={() => ganti('daftar')} className="font-bold underline">Daftar sekarang</button> untuk membuat akun admin pertama.</p>
+                  <p>Aplikasi ini belum memiliki akun. <button type="button" onClick={() => ganti('daftar')} className="font-bold underline">Daftar sekarang</button> untuk membuat akun pemilik platform.</p>
                 </div>
               )}
 
@@ -182,10 +208,10 @@ export function Masuk({ setup }: { setup: boolean }) {
                 <Masukan autoFocus={mode === 'masuk'} autoComplete="username" value={f.username} readOnly={usernameTetap}
                   onChange={(e) => setF({ ...f, username: e.target.value })} className={usernameTetap ? 'bg-stone-100 font-mono text-stone-700' : undefined} />
               </Kolom>
-              {kolomSandi('sandi', 'Kata sandi', mode === 'daftar' ? `Minimal ${setup || undangan?.peran === 'admin' ? 10 : 6} karakter, jangan kata umum seperti "12345678". Contoh mudah diingat: kopi-pagi-gunungtua` : undefined)}
+              {kolomSandi('sandi', 'Kata sandi', mode === 'daftar' ? `Minimal ${daftarPemilik || undangan?.peran === 'admin' ? 10 : 6} karakter, jangan kata umum seperti "12345678". Contoh mudah diingat: kopi-pagi-gunungtua` : undefined)}
               {mode === 'daftar' && kolomSandi('ulang', 'Ulangi kata sandi')}
-              {mode === 'daftar' && setup && perluKode && (
-                <Kolom label="Kode setup" wajib petunjuk="Diberikan oleh pengelola server, khusus untuk membuat akun admin pertama.">
+              {mode === 'daftar' && daftarPemilik && perluKode && (
+                <Kolom label="Kode setup" wajib petunjuk="Isi dengan nilai SETUP_TOKEN di pengaturan server (Railway → Variables). Khusus untuk membuat akun pemilik.">
                   <Masukan value={f.kode} onChange={(e) => setF({ ...f, kode: e.target.value })} autoComplete="off" className="font-mono" />
                 </Kolom>
               )}
@@ -205,7 +231,7 @@ export function Masuk({ setup }: { setup: boolean }) {
                   : mode === 'masuk'
                   ? bolehDaftar
                     ? <>Belum punya akun? <button type="button" onClick={() => ganti('daftar')} className="font-bold text-brand-700 hover:underline">Daftar di sini</button></>
-                    : <>Belum punya akun? Minta <b>tautan undangan</b> kepada admin aplikasi.</>
+                    : <>Belum punya akun? Minta <b>tautan undangan</b> kepada admin satker Anda.</>
                   : <>Sudah punya akun? <button type="button" onClick={() => ganti('masuk')} className="font-bold text-brand-700 hover:underline">Masuk</button></>}
               </p>
             </motion.form>

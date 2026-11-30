@@ -11,6 +11,7 @@ import { Rekap } from './pages/Rekap';
 import { Dokumen } from './pages/Dokumen';
 import { HalamanPengaturan } from './pages/Pengaturan';
 import { Panduan } from './pages/Panduan';
+import { KonsolPemilik } from './pages/KonsolPemilik';
 import { Kosong, Tombol } from './components/ui';
 import { Compass } from 'lucide-react';
 import { Link } from 'react-router';
@@ -24,6 +25,8 @@ export default function App() {
       </div>
     );
   if (!data.pengguna) return <Masuk setup={data.perluSetup} />;
+  // akun pemilik platform: hanya konsol pengelolaan satker
+  if (data.pengguna.peran === 'pemilik') return <KonsolPemilik pengguna={data.pengguna} />;
   return (
     <Tata pengguna={data.pengguna}>
       <Routes>

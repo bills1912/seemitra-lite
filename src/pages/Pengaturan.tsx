@@ -655,6 +655,7 @@ function JendelaUndanganMassal({ buka, tutup }: { buka: boolean; tutup: () => vo
 
 function PanelKeamananAkses() {
   const { data, f, setF, simpan } = useFormPengaturan();
+  const { data: saya } = useSaya();
   if (!data) return null;
   return (
     <Panel judul="Keamanan akses" ket="Pengaturan untuk mencegah orang asing masuk dan mendeteksi pengambilan data yang tidak wajar."
@@ -665,8 +666,11 @@ function PanelKeamananAkses() {
           <div className="flex-1">
             <Saklar aktif={!!f.pendaftaran_terbuka} ubah={(v) => setF({ ...f, pendaftaran_terbuka: v })} label={<span className="text-sm font-semibold text-stone-800">Izinkan pendaftaran tanpa undangan</span>} />
             <p className="mt-1 text-xs text-stone-500">{f.pendaftaran_terbuka
-              ? 'Siapa pun yang membuka aplikasi bisa mendaftar, lalu menunggu persetujuan Anda. Disarankan dimatikan.'
+              ? 'Siapa pun yang membuka tautan pendaftaran satker ini bisa mendaftar, lalu menunggu persetujuan Anda. Disarankan dimatikan.'
               : 'Mati (disarankan): akun baru hanya bisa dibuat lewat tautan undangan.'}</p>
+            {data.pendaftaran_terbuka && saya?.pengguna?.satker && (
+              <p className="mt-2 rounded-xl bg-stone-50 px-3 py-2 text-xs text-stone-600">Tautan pendaftaran satker ini: <span className="select-all break-all font-mono font-semibold text-stone-800">{`${window.location.origin}/?daftar=${saya.pengguna.satker.kode}`}</span></p>
+            )}
           </div>
         </div>
         <Kolom label="Batas wajar ekspor per pengguna per hari" petunjuk="Bila seseorang mengekspor Excel atau membuat SPK/BAST lebih dari ini dalam sehari, Beranda admin menampilkan peringatan." className="max-w-sm">

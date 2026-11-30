@@ -12,6 +12,13 @@ Aplikasi ini dirawat oleh orang **tanpa latar belakang IT**. Saat mengubah kode:
 - Penanda template Word memakai delimiter `${ … }` (docxtemplater). Penanda baru harus didaftarkan di `PENANDA` (`server/routes/dokumen.ts`) agar lolos validasi unggah template.
 - Setelah perubahan, jalankan `npm run build` (typecheck + build) sebelum commit. Railway otomatis deploy dari cabang `main`.
 
+Multi-satker (lihat komentar atas `server/db.ts`):
+- `DATA_DIR/master.db` = satker, akun pemilik, indeks username global (`akun`), sesi, log_masuk, riwayat_pemilik. Migrasi master di `MIGRASI_MASTER`.
+- `DATA_DIR/satker/<kode>/seemitra.db` (+ `template/`, `cadangan/`) = data tiap satker. `db` otomatis menunjuk ke satker milik permintaan (AsyncLocalStorage); di luar permintaan pakai `diSatker(satker, fn)`.
+- Username unik di semua satker: setiap tambah/hapus pengguna wajib lewat `pesanUsername`/`tautkanUsername`/`lepasUsername`.
+- Id pengguna bisa sama di satker lain → apa pun yang disimpan di master (sesi, unduhan, log) selalu disertai `satker_id`.
+- Peran `pemilik` hanya boleh ke `/api/pemilik/*` dan tidak pernah membuka data satker (hanya jumlah).
+
 Struktur: `server/` (API Hono + SQLite), `src/pages/` (halaman React), `src/components/ui.tsx` (komponen dasar), `templates/` (template Word bawaan).
 
 Keamanan (lihat `docs/PERBAIKAN-KEAMANAN.md`):

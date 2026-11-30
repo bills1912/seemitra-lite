@@ -1,8 +1,15 @@
 /**
- * DATABASE
- * --------
- * Seluruh data disimpan dalam satu file SQLite: <DATA_DIR>/seemitra.db
+ * DATABASE (MULTI-SATKER)
+ * -----------------------
+ * <DATA_DIR>/master.db              → daftar satker, akun pemilik, indeks username, sesi login, catatan masuk
+ * <DATA_DIR>/satker/<kode>/seemitra.db → SELURUH data satuan kerja itu (mitra, kegiatan, honor, pengguna, riwayat…)
+ * <DATA_DIR>/satker/<kode>/template  → template SPK/BAST khusus satker
+ * <DATA_DIR>/satker/<kode>/cadangan  → cadangan otomatis satker
  * (di Railway, DATA_DIR = /data yang merupakan volume permanen).
+ *
+ * Setiap satker memakai FILE DATABASE SENDIRI, jadi data antar satker tidak mungkin tercampur,
+ * dan kesibukan satu satker tidak mengunci satker lain. Kode aplikasi cukup memakai `db`:
+ * `db` otomatis menunjuk ke database satker milik pengguna yang sedang membuat permintaan.
  *
  * Perubahan struktur tabel ditulis sebagai "MIGRASI" bernomor di bawah.
  * Migrasi hanya berjalan sekali dan berurutan, jadi data lama tidak hilang.
@@ -17,13 +24,164 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { adaKunciServer, bukaKunci, EKSTENSI_TERENKRIPSI, kunciDenganKunciServer, terenkripsi } from './enkripsi.ts';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
-export const BACKUP_DIR = path.join(DATA_DIR, 'cadangan');
-export const TEMPLATE_DIR = path.join(DATA_DIR, 'template');
-fs.mkdirSync(BACKUP_DIR, { recursive: true });
-fs.mkdirSync(TEMPLATE_DIR, { recursive: true });
+export const SATKER_DIR = path.join(DATA_DIR, 'satker');
+fs.mkdirSync(SATKER_DIR, { recursive: true });
 
-export const db = new DatabaseSync(path.join(DATA_DIR, 'seemitra.db'));
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+/** Satker yang menjadi pemilik data lama (sebelum aplikasi menjadi multi-satker) */
+const SATKER_AWAL = { kode: (process.env.SATKER_AWAL_KODE ?? '1220').trim(), nama: (process.env.SATKER_AWAL_NAMA ?? 'BPS Kabupaten Padang Lawas Utara').trim() };
+
+const bukaFile = (jalur: string) => {
+  const d = new DatabaseSync(jalur);
+  d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  return d;
+};
+
+/* ======================= DATABASE MASTER ======================= */
+const MIGRASI_MASTER: string[] = [
+  /* 1 — struktur awal master */ `
+  CREATE TABLE pengaturan (kunci TEXT PRIMARY KEY, nilai TEXT NOT NULL);
+  CREATE TABLE satker (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kode TEXT NOT NULL UNIQUE,
+    nama TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'aktif',
+    dibuat TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE TABLE pemilik (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    nama TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    dibuat TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  -- indeks username: satu username hanya boleh ada di satu satker (agar login cukup username + sandi)
+  CREATE TABLE akun (
+    username TEXT PRIMARY KEY COLLATE NOCASE,
+    satker_id INTEGER NOT NULL REFERENCES satker(id),
+    pengguna_id INTEGER
+  );
+  CREATE INDEX idx_akun_satker ON akun(satker_id);
+  CREATE TABLE sesi (
+    id TEXT PRIMARY KEY,
+    jenis TEXT NOT NULL DEFAULT 'satker',
+    satker_id INTEGER,
+    pengguna_id INTEGER NOT NULL,
+    dibuat INTEGER NOT NULL,
+    terakhir_aktif INTEGER NOT NULL,
+    ip TEXT, user_agent TEXT,
+    dicabut INTEGER
+  );
+  CREATE INDEX idx_sesi_pengguna ON sesi(satker_id, pengguna_id);
+  CREATE TABLE log_masuk (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    waktu TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    satker_id INTEGER,
+    username TEXT, ip TEXT, user_agent TEXT, hasil TEXT NOT NULL
+  );
+  CREATE INDEX idx_log_masuk ON log_masuk(satker_id, waktu);
+  CREATE TABLE riwayat_pemilik (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    waktu TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    pemilik TEXT, aksi TEXT NOT NULL, detail TEXT
+  );
+  `,
+];
+
+function jalankanMigrasi(d: DatabaseSync, daftar: string[], label: string) {
+  d.exec('CREATE TABLE IF NOT EXISTS _migrasi (versi INTEGER PRIMARY KEY, waktu TEXT)');
+  const row = d.prepare('SELECT MAX(versi) AS v FROM _migrasi').get() as { v: number | null };
+  const sekarang = row?.v ?? 0;
+  daftar.forEach((sql, i) => {
+    const versi = i + 1;
+    if (versi <= sekarang) return;
+    d.exec('BEGIN');
+    try {
+      d.exec(sql);
+      d.prepare("INSERT INTO _migrasi VALUES (?, datetime('now','localtime'))").run(versi);
+      d.exec('COMMIT');
+      console.log(`[db] ${label}: migrasi ${versi} selesai`);
+    } catch (e) {
+      d.exec('ROLLBACK');
+      throw e;
+    }
+  });
+}
+
+/** Pindahkan data versi lama (satu satker, file di DATA_DIR langsung) menjadi satker pertama — sekali saja. */
+function pindahkanDataLama() {
+  const lama = path.join(DATA_DIR, 'seemitra.db');
+  if (fs.existsSync(path.join(DATA_DIR, 'master.db')) || !fs.existsSync(lama)) return false;
+  const tujuan = path.join(SATKER_DIR, SATKER_AWAL.kode);
+  fs.mkdirSync(tujuan, { recursive: true });
+  for (const f of ['seemitra.db', 'seemitra.db-wal', 'seemitra.db-shm', 'template', 'cadangan']) {
+    if (fs.existsSync(path.join(DATA_DIR, f))) fs.renameSync(path.join(DATA_DIR, f), path.join(tujuan, f));
+  }
+  console.log(`[db] data lama dipindahkan menjadi satker ${SATKER_AWAL.kode} (${SATKER_AWAL.nama})`);
+  return true;
+}
+const adaDataLama = pindahkanDataLama();
+
+export const master = bukaFile(path.join(DATA_DIR, 'master.db'));
+jalankanMigrasi(master, MIGRASI_MASTER, 'master');
+
+/* ======================= DATABASE PER SATKER ======================= */
+export type Satker = { id: number; kode: string; nama: string; status: string };
+export type Penyewa = { satker: Satker; db: DatabaseSync; folder: string };
+const tembolokSatker = new Map<string, Penyewa>();
+/** Satker milik permintaan yang sedang berjalan (diisi saat login / oleh wajibLogin) */
+export const konteksSatker = new AsyncLocalStorage<Penyewa>();
+
+export const POLA_KODE_SATKER = /^\d{4}$/;
+export const cariSatker = (kode: string) => master.prepare('SELECT id, kode, nama, status FROM satker WHERE kode = ?').get(kode) as Satker | undefined;
+export const cariSatkerId = (id: number) => master.prepare('SELECT id, kode, nama, status FROM satker WHERE id = ?').get(id) as Satker | undefined;
+
+/** Membuka (atau membuat) database satker; migrasi dijalankan saat pertama dibuka. */
+export function bukaSatker(satker: Satker): Penyewa {
+  const ada = tembolokSatker.get(satker.kode);
+  if (ada) { ada.satker = satker; return ada; }
+  if (!POLA_KODE_SATKER.test(satker.kode)) throw new Error('Kode satker tidak valid');
+  const folder = path.join(SATKER_DIR, satker.kode);
+  fs.mkdirSync(path.join(folder, 'template'), { recursive: true });
+  fs.mkdirSync(path.join(folder, 'cadangan'), { recursive: true });
+  const d = bukaFile(path.join(folder, 'seemitra.db'));
+  jalankanMigrasi(d, MIGRASI, `satker ${satker.kode}`);
+  const p: Penyewa = { satker, db: d, folder };
+  tembolokSatker.set(satker.kode, p);
+  konteksSatker.run(p, segelRiwayatLama);
+  return p;
+}
+/** Menjalankan fungsi dengan `db` menunjuk ke database satker tertentu. */
+export function diSatker<T>(satker: Satker, fn: () => T): T {
+  return konteksSatker.run(bukaSatker(satker), fn);
+}
+export const satkerAktif = () => konteksSatker.getStore()?.satker;
+export const folderCadangan = () => path.join(wajibKonteks().folder, 'cadangan');
+export const folderTemplate = () => path.join(wajibKonteks().folder, 'template');
+function wajibKonteks() {
+  const p = konteksSatker.getStore();
+  if (!p) throw new Error('Permintaan ini tidak terikat ke satker mana pun.');
+  return p;
+}
+
+/** `db` = database satker milik permintaan yang sedang berjalan. */
+export const db: DatabaseSync = new Proxy({} as DatabaseSync, {
+  get(_t, nama) {
+    const d = wajibKonteks().db as unknown as Record<string | symbol, unknown>;
+    const v = d[nama];
+    return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(d) : v;
+  },
+});
+
+/* ---------- indeks username global (master) ---------- */
+export const usernameTerpakai = (u: string) =>
+  Boolean(master.prepare('SELECT 1 FROM akun WHERE username = ? COLLATE NOCASE').get(u) || master.prepare('SELECT 1 FROM pemilik WHERE username = ? COLLATE NOCASE').get(u));
+/** Mencatat username baru untuk satker yang sedang aktif; gagal bila username sudah dipakai di mana pun. */
+export function pesanUsername(u: string) {
+  if (master.prepare('SELECT 1 FROM pemilik WHERE username = ? COLLATE NOCASE').get(u)) throw new Error('username terpakai');
+  master.prepare('INSERT INTO akun (username, satker_id) VALUES (?, ?)').run(u, wajibKonteks().satker.id);
+}
+export const tautkanUsername = (u: string, idPengguna: number) => master.prepare('UPDATE akun SET pengguna_id = ? WHERE username = ? COLLATE NOCASE').run(idPengguna, u);
+export const lepasUsername = (u: string) => master.prepare('DELETE FROM akun WHERE username = ? COLLATE NOCASE AND satker_id = ?').run(u, wajibKonteks().satker.id);
 
 const MIGRASI: string[] = [
   /* 1 — struktur awal */ `
@@ -166,26 +324,6 @@ const MIGRASI: string[] = [
   `,
 ];
 
-function jalankanMigrasi() {
-  db.exec('CREATE TABLE IF NOT EXISTS _migrasi (versi INTEGER PRIMARY KEY, waktu TEXT)');
-  const row = db.prepare('SELECT MAX(versi) AS v FROM _migrasi').get() as { v: number | null };
-  const sekarang = row?.v ?? 0;
-  MIGRASI.forEach((sql, i) => {
-    const versi = i + 1;
-    if (versi <= sekarang) return;
-    db.exec('BEGIN');
-    try {
-      db.exec(sql);
-      db.prepare("INSERT INTO _migrasi VALUES (?, datetime('now','localtime'))").run(versi);
-      db.exec('COMMIT');
-      console.log(`[db] migrasi ${versi} selesai`);
-    } catch (e) {
-      db.exec('ROLLBACK');
-      throw e;
-    }
-  });
-}
-jalankanMigrasi();
 
 /* ---------------- Pengaturan umum (bisa diubah dari menu Pengaturan) ---------------- */
 export type Pengaturan = {
@@ -255,10 +393,10 @@ if (!KUNCI_ENV && process.env.NODE_ENV === 'production') {
 }
 export function kunciRahasia(): string {
   if (KUNCI_ENV) return KUNCI_ENV;
-  const row = db.prepare("SELECT nilai FROM pengaturan WHERE kunci = 'rahasia'").get() as { nilai: string } | undefined;
+  const row = master.prepare("SELECT nilai FROM pengaturan WHERE kunci = 'rahasia'").get() as { nilai: string } | undefined;
   if (row) return row.nilai;
   const k = crypto.randomBytes(32).toString('hex');
-  db.prepare("INSERT INTO pengaturan VALUES ('rahasia', ?)").run(k);
+  master.prepare("INSERT INTO pengaturan VALUES ('rahasia', ?)").run(k);
   return k;
 }
 
@@ -343,7 +481,7 @@ export function isiCadangan() {
     tabel[t] = buang.length ? baris.map((b) => Object.fromEntries(Object.entries(b).filter(([k]) => !buang.includes(k)))) : baris;
   }
   const template: Record<string, string> = {};
-  for (const f of fs.readdirSync(TEMPLATE_DIR)) template[f] = fs.readFileSync(path.join(TEMPLATE_DIR, f)).toString('base64');
+  for (const f of fs.readdirSync(folderTemplate())) template[f] = fs.readFileSync(path.join(folderTemplate(), f)).toString('base64');
   return { aplikasi: 'seemitra-lite', versi: MIGRASI.length, dibuat: new Date().toISOString(), tabel, template };
 }
 
@@ -376,15 +514,18 @@ export function pulihkanCadangan(data: ReturnType<typeof isiCadangan>) {
   simpanCadanganKeFile('sebelum-pemulihan');
   // 2) Kunci sesi yang sedang berlaku dipertahankan (baris 'rahasia' dari file lama diabaikan)
   const kunciLama = db.prepare("SELECT nilai FROM pengaturan WHERE kunci = 'rahasia'").get() as { nilai: string } | undefined;
+  const akunBaru: [string, number][] = [];
   transaksi(() => {
     db.exec('PRAGMA defer_foreign_keys = ON');
     for (const t of [...TABEL_CADANGAN].reverse()) if (!TABEL_TIDAK_DITIMPA.includes(t)) db.exec(`DELETE FROM ${t}`);
     // akun: yang sudah ada dipertahankan (sandi & 2FA tidak ada di file); akun dari file yang belum ada
     // dibuat tanpa sandi → admin perlu mengatur ulang sandinya dari menu Pengguna
     for (const u of (data.tabel.pengguna ?? []) as Record<string, unknown>[]) {
-      if (typeof u.username !== 'string' || db.prepare('SELECT 1 FROM pengguna WHERE username = ?').get(u.username)) continue;
-      db.prepare("INSERT INTO pengguna (username, nama, password_hash, peran, status) VALUES (?, ?, '!', ?, 'aktif')").run(
+      // username yang sudah dipakai (di satker ini ATAU satker lain) tidak dibuat ulang
+      if (typeof u.username !== 'string' || !/^[A-Za-z0-9._-]{3,30}$/.test(u.username) || db.prepare('SELECT 1 FROM pengguna WHERE username = ? COLLATE NOCASE').get(u.username) || usernameTerpakai(u.username)) continue;
+      const r = db.prepare("INSERT INTO pengguna (username, nama, password_hash, peran, status) VALUES (?, ?, '!', ?, 'aktif')").run(
         u.username, String(u.nama ?? u.username), ['admin', 'operator', 'pengamat'].includes(String(u.peran)) ? String(u.peran) : 'operator');
+      akunBaru.push([u.username, Number(r.lastInsertRowid)]);
     }
     for (const t of TABEL_CADANGAN) {
       if (TABEL_TIDAK_DITIMPA.includes(t)) continue;
@@ -399,8 +540,11 @@ export function pulihkanCadangan(data: ReturnType<typeof isiCadangan>) {
     }
     if (kunciLama) db.prepare("INSERT INTO pengaturan VALUES ('rahasia', ?)").run(kunciLama.nilai);
   });
-  for (const f of fs.readdirSync(TEMPLATE_DIR)) fs.rmSync(path.join(TEMPLATE_DIR, f));
-  for (const [f, b64] of template) fs.writeFileSync(path.join(TEMPLATE_DIR, f), Buffer.from(b64 as string, 'base64'));
+  // akun yang baru dibuat dari cadangan didaftarkan ke indeks username global
+  const sk = wajibKonteks().satker;
+  for (const [u, id] of akunBaru) master.prepare('INSERT OR IGNORE INTO akun (username, satker_id, pengguna_id) VALUES (?, ?, ?)').run(u, sk.id, id);
+  for (const f of fs.readdirSync(folderTemplate())) fs.rmSync(path.join(folderTemplate(), f));
+  for (const [f, b64] of template) fs.writeFileSync(path.join(folderTemplate(), f), Buffer.from(b64 as string, 'base64'));
 }
 
 /** Galat pemulihan cadangan dengan pesan yang ramah (ditampilkan apa adanya ke pengguna) */
@@ -411,7 +555,7 @@ export function simpanCadanganKeFile(awalan: string) {
   const cap = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const isi = Buffer.from(JSON.stringify(isiCadangan()));
   const nama = `${awalan}-${cap}${adaKunciServer() ? EKSTENSI_TERENKRIPSI : '.json'}`;
-  fs.writeFileSync(path.join(BACKUP_DIR, nama), adaKunciServer() ? JSON.stringify(kunciDenganKunciServer(isi)) : isi);
+  fs.writeFileSync(path.join(folderCadangan(), nama), adaKunciServer() ? JSON.stringify(kunciDenganKunciServer(isi)) : isi);
   return nama;
 }
 
@@ -429,11 +573,11 @@ export function bacaIsiCadangan(teks: string, sandi?: string): ReturnType<typeof
 export function buatCadanganOtomatis(): string | null {
   try {
     const hariIni = new Date().toISOString().slice(0, 10);
-    const semua = () => fs.readdirSync(BACKUP_DIR).filter((f) => f.startsWith('otomatis-')).sort();
+    const semua = () => fs.readdirSync(folderCadangan()).filter((f) => f.startsWith('otomatis-')).sort();
     // satu kali saja: cadangan otomatis lama tanpa enkripsi dienkripsi bila BACKUP_KEY sudah ada
     if (adaKunciServer()) {
-      for (const f of fs.readdirSync(BACKUP_DIR).filter((x) => x.endsWith('.json'))) {
-        const jalur = path.join(BACKUP_DIR, f);
+      for (const f of fs.readdirSync(folderCadangan()).filter((x) => x.endsWith('.json'))) {
+        const jalur = path.join(folderCadangan(), f);
         fs.writeFileSync(jalur.replace(/\.json$/, EKSTENSI_TERENKRIPSI), JSON.stringify(kunciDenganKunciServer(fs.readFileSync(jalur))));
         fs.rmSync(jalur);
       }
@@ -441,7 +585,7 @@ export function buatCadanganOtomatis(): string | null {
     if (semua().some((f) => f.startsWith(`otomatis-${hariIni}`))) return null;
     const nama = simpanCadanganKeFile('otomatis');
     const daftar = semua();
-    while (daftar.length > 30) fs.rmSync(path.join(BACKUP_DIR, daftar.shift()!));
+    while (daftar.length > 30) fs.rmSync(path.join(folderCadangan(), daftar.shift()!));
     return nama;
   } catch (e) {
     console.error('[cadangan] gagal:', e);
@@ -449,4 +593,19 @@ export function buatCadanganOtomatis(): string | null {
   }
 }
 
-segelRiwayatLama();
+/* Data lama → satker pertama: daftarkan satker & indeks username-nya di master (sekali saja) */
+if (adaDataLama || (!master.prepare('SELECT 1 FROM satker').get() && fs.existsSync(path.join(SATKER_DIR, SATKER_AWAL.kode, 'seemitra.db')))) {
+  master.prepare('INSERT OR IGNORE INTO satker (kode, nama) VALUES (?, ?)').run(SATKER_AWAL.kode, SATKER_AWAL.nama);
+  const s1 = cariSatker(SATKER_AWAL.kode)!;
+  const p = bukaSatker(s1);
+  for (const u of p.db.prepare('SELECT id, username FROM pengguna').all() as { id: number; username: string }[]) {
+    master.prepare('INSERT OR IGNORE INTO akun (username, satker_id, pengguna_id) VALUES (?, ?, ?)').run(u.username, s1.id, u.id);
+  }
+  // salin catatan masuk lama ke master
+  if (adaDataLama) {
+    const ins = master.prepare('INSERT INTO log_masuk (waktu, satker_id, username, ip, user_agent, hasil) VALUES (?, ?, ?, ?, ?, ?)');
+    for (const r of p.db.prepare('SELECT waktu, username, ip, user_agent, hasil FROM log_masuk').all() as Record<string, string>[]) ins.run(r.waktu, s1.id, r.username, r.ip, r.user_agent, r.hasil);
+    const k = p.db.prepare("SELECT nilai FROM pengaturan WHERE kunci = 'rahasia'").get() as { nilai: string } | undefined;
+    if (k) master.prepare("INSERT OR IGNORE INTO pengaturan VALUES ('rahasia', ?)").run(k.nilai);
+  }
+}

@@ -11,8 +11,9 @@ import { secureHeaders } from 'hono/secure-headers';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, ambilPengaturan, buatCadanganOtomatis, catat, kunciRahasia, transaksi, DATA_DIR } from './db.ts';
-import { bacaSesi, bersihkanSesi, buatSesi, cabutSesi, cocokSandi, cocokSandiTiruan, hapusSesi, hashSandi, penggunaDariSesi, bolehEkspor, PESAN_TANPA_IZIN_EKSPOR, wajibLogin, type Env } from './auth.ts';
+import { db, master, ambilPengaturan, buatCadanganOtomatis, catat, kunciRahasia, transaksi, DATA_DIR, POLA_KODE_SATKER, cariSatker, cariSatkerId, diSatker, satkerAktif, usernameTerpakai, pesanUsername, tautkanUsername, lepasUsername, type Satker } from './db.ts';
+import { bacaSesi, bersihkanSesi, buatSesi, cabutSesi, cocokSandi, cocokSandiTiruan, hapusSesi, hashSandi, sesiLengkap, bolehEkspor, PESAN_TANPA_IZIN_EKSPOR, wajibLogin, type Env } from './auth.ts';
+import { pemilik } from './routes/pemilik.ts';
 import { cekSandiBaru } from './sandi.ts';
 import { cekKodeTotp } from './totp.ts';
 import { akun } from './routes/akun.ts';
@@ -20,7 +21,7 @@ import { pastikanCadanganLuar, unggahCadanganLuar } from './s3.ts';
 import { cekTurnstile, ipKlien, KUNCI_SITUS, turnstileAktif } from './turnstile.ts';
 import { batasiPengguna, buatPembatas } from './pembatas.ts';
 import { GagalError } from './util.ts';
-import { data, ambilUnduhan, kirimFile } from './routes/data.ts';
+import { data, ambilUnduhan, kirimFile, pemilikUnduhan } from './routes/data.ts';
 import { laporan } from './routes/laporan.ts';
 import { dokumen } from './routes/dokumen.ts';
 import { sistem, hashToken } from './routes/sistem.ts';
@@ -99,47 +100,67 @@ const cekUndanganPerIp = buatPembatas(30, 15 * 60e3); // 30 pemeriksaan tautan u
 const PESAN_TERLALU_BANYAK = 'Terlalu banyak percobaan. Silakan tunggu beberapa menit lalu coba lagi.';
 const PESAN_CAPTCHA = 'Verifikasi keamanan gagal. Muat ulang halaman lalu coba lagi.';
 
-/* ---------- Login ---------- */
-const jumlahPengguna = () => (db.prepare('SELECT COUNT(*) n FROM pengguna').get() as { n: number }).n;
-/** Bila diisi di Railway, pendaftar PERTAMA (calon admin) wajib memasukkan kode ini. */
+/* ---------- Login (multi-satker) ----------
+ * Username unik di seluruh satker → cukup username + sandi; satker terdeteksi otomatis dari indeks master.
+ * Akun PEMILIK platform disimpan di master dan hanya bisa didaftarkan SEKALI. */
+/** Kode yang wajib dimasukkan saat mendaftarkan akun pemilik (isi SETUP_TOKEN di Railway). */
 const SETUP_TOKEN = (process.env.SETUP_TOKEN ?? '').trim();
 const samaPersis = (a: string, b: string) => {
   const x = crypto.createHash('sha256').update(a).digest(), y = crypto.createHash('sha256').update(b).digest();
   return crypto.timingSafeEqual(x, y);
 };
 const teks = (v: unknown) => (typeof v === 'string' ? v.trim() : null);
+const adaPemilik = () => Boolean(master.prepare('SELECT 1 FROM pemilik').get());
+const adaSatker = () => Boolean(master.prepare('SELECT 1 FROM satker').get());
+/** Pendaftaran pemilik wajib memakai kode setup bila sudah ada satker berjalan (atau SETUP_TOKEN diisi). */
+const perluKodePemilik = () => Boolean(SETUP_TOKEN) || adaSatker();
 
 app.get('/api/auth/saya', (c) => {
-  const perluSetup = jumlahPengguna() === 0;
+  const s = sesiLengkap(c);
+  const perluSetup = !adaPemilik() && !adaSatker(); // aplikasi benar-benar baru
+  const satkerDaftar = c.req.query('daftar');
+  const sDaftar = satkerDaftar && POLA_KODE_SATKER.test(satkerDaftar) ? cariSatker(satkerDaftar) : undefined;
   return c.json({
-    pengguna: penggunaDariSesi(c), perluSetup,
-    perluKodeSetup: perluSetup && Boolean(SETUP_TOKEN),
-    pendaftaranTerbuka: ambilPengaturan().pendaftaran_terbuka,
+    pengguna: s?.pengguna ?? null,
+    perluSetup,
+    bolehDaftarPemilik: !adaPemilik(),
+    perluKodeSetup: !adaPemilik() && perluKodePemilik(),
+    // pendaftaran umum hanya lewat tautan ?daftar=<kode satker> yang dibuka admin satker itu
+    pendaftaranTerbuka: sDaftar?.status === 'aktif' ? diSatker(sDaftar, () => ambilPengaturan().pendaftaran_terbuka) : false,
+    satkerDaftar: sDaftar?.status === 'aktif' ? { kode: sDaftar.kode, nama: sDaftar.nama } : null,
     turnstile: turnstileAktif() ? KUNCI_SITUS : null,
   });
 });
 
 type Undangan = { id: number; peran: string; untuk: string | null; username: string | null };
-const cariUndangan = (token: unknown) => (typeof token === 'string' && token.length >= 20 && token.length <= 100
-  ? db.prepare("SELECT id, peran, untuk, username FROM undangan WHERE hash_token = ? AND dipakai IS NULL AND kedaluwarsa > datetime('now','localtime')").get(hashToken(token)) as Undangan | undefined
-  : undefined);
+/** Token undangan berbentuk "<kode satker>.<token acak>" → satker + baris undangannya */
+function cariUndangan(token: unknown): { satker: Satker; u: Undangan } | undefined {
+  if (typeof token !== 'string' || token.length < 20 || token.length > 120) return undefined;
+  const m = /^(\d{4})\.(.+)$/.exec(token);
+  const kandidat = m ? [cariSatker(m[1])].filter(Boolean) as Satker[] : (master.prepare('SELECT id, kode, nama, status FROM satker').all() as Satker[]);
+  const rahasia = m ? m[2] : token; // undangan lama (sebelum multi-satker) tidak berawalan kode
+  for (const st of kandidat) {
+    if (st.status !== 'aktif') continue;
+    const u = diSatker(st, () => db.prepare("SELECT id, peran, untuk, username FROM undangan WHERE hash_token = ? AND dipakai IS NULL AND kedaluwarsa > datetime('now','localtime')").get(hashToken(rahasia)) as Undangan | undefined);
+    if (u) return { satker: st, u };
+  }
+  return undefined;
+}
 
 /** Memeriksa tautan undangan (dipakai halaman daftar untuk menampilkan "Anda diundang sebagai …"). */
 app.get('/api/auth/undangan/:token', (c) => {
   const ip = ipKlien(c);
   if (cekUndanganPerIp.penuh(ip)) throw new GagalError(PESAN_TERLALU_BANYAK, 429);
-  const u = cariUndangan(c.req.param('token'));
-  if (!u) cekUndanganPerIp.tambah(ip);
-  return c.json(u ? { sah: true, peran: u.peran, untuk: u.untuk, username: u.username } : { sah: false });
+  const h = cariUndangan(c.req.param('token'));
+  if (!h) cekUndanganPerIp.tambah(ip);
+  return c.json(h ? { sah: true, peran: h.u.peran, untuk: h.u.untuk, username: h.u.username, satker: { kode: h.satker.kode, nama: h.satker.nama } } : { sah: false });
 });
 
 /**
  * Pendaftaran akun.
- * - Jika belum ada pengguna sama sekali: pendaftar pertama otomatis menjadi ADMIN dan langsung masuk
- *   (bila SETUP_TOKEN diisi, wajib memasukkan kode tersebut).
- * - Selanjutnya (bawaan): HANYA lewat tautan undangan dari admin → akun langsung aktif dengan peran dari undangan.
- * - Bila admin membuka pendaftaran umum (Pengaturan → Pengguna): tanpa undangan pun bisa mendaftar,
- *   tetapi akun berstatus "menunggu" sampai disetujui admin.
+ * - jenis "pemilik": akun pengelola platform, HANYA SEKALI (wajib kode setup bila sudah ada satker).
+ * - lewat tautan undangan satker → akun langsung aktif di satker itu dengan peran dari undangan.
+ * - lewat tautan pendaftaran umum satker (?daftar=<kode>, bila dibuka admin) → status "menunggu".
  */
 app.post('/api/auth/daftar', async (c) => {
   const body = await c.req.json().catch(() => ({}));
@@ -150,62 +171,85 @@ app.post('/api/auth/daftar', async (c) => {
   if (!nama || !username || !sandi) throw new GagalError('Semua isian wajib diisi.');
   if (nama.length > 100) throw new GagalError('Nama maksimal 100 karakter.');
   if (!/^[A-Za-z0-9._-]{3,30}$/.test(username)) throw new GagalError('Username 3–30 karakter, hanya huruf, angka, titik, garis bawah, atau strip.');
-  const pertama = jumlahPengguna() === 0;
-  const undangan = pertama ? undefined : cariUndangan(body.undangan);
-  // undangan yang sudah menetapkan username: pendaftar wajib memakai username itu
-  if (undangan?.username && undangan.username.toLowerCase() !== username.toLowerCase()) throw new GagalError(`Gunakan username dari undangan: ${undangan.username}`);
-  cekSandiBaru(sandi, username, pertama ? 'admin' : undangan?.peran ?? 'operator');
-  if (!pertama && !undangan) {
-    if (body.undangan) { daftarPerIp.tambah(ip); throw new GagalError('Tautan undangan tidak berlaku (sudah dipakai, dibatalkan, atau lewat 72 jam). Minta tautan baru kepada admin.', 403); }
-    if (!ambilPengaturan().pendaftaran_terbuka) throw new GagalError('Pendaftaran hanya bisa lewat tautan undangan dari admin.', 403);
-  }
-  if (pertama && SETUP_TOKEN && !samaPersis(String(body.kode_setup ?? '').trim(), SETUP_TOKEN)) {
+
+  /* ---- akun pemilik (sekali saja) ---- */
+  if (body.jenis === 'pemilik') {
+    if (adaPemilik()) throw new GagalError('Akun pemilik sudah terdaftar.', 403);
+    if (perluKodePemilik() && (!SETUP_TOKEN || !samaPersis(String(body.kode_setup ?? '').trim(), SETUP_TOKEN))) {
+      daftarPerIp.tambah(ip);
+      throw new GagalError(SETUP_TOKEN ? 'Kode setup salah.' : 'Pendaftaran pemilik memerlukan SETUP_TOKEN di pengaturan server (Railway → Variables).', 403);
+    }
+    cekSandiBaru(sandi, username, 'admin');
+    if (usernameTerpakai(username)) throw new GagalError('Username sudah dipakai. Pilih username lain.');
+    const hash = await hashSandi(sandi);
     daftarPerIp.tambah(ip);
-    throw new GagalError('Kode setup salah. Tanyakan kode setup kepada pengelola server.', 403);
-  }
-  const hash = await hashSandi(sandi);
-  daftarPerIp.tambah(ip);
-  let id = 0;
-  try {
-    transaksi(() => {
-      const peran = pertama ? 'admin' : undangan ? undangan.peran : 'operator';
-      const r = db.prepare('INSERT INTO pengguna (username, nama, password_hash, peran, status) VALUES (?, ?, ?, ?, ?)').run(
-        username, nama, hash, peran, pertama || undangan ? 'aktif' : 'menunggu');
-      id = Number(r.lastInsertRowid);
-      if (undangan) {
-        // tandai terpakai; bila undangan sudah dipakai orang lain di saat bersamaan → batalkan
-        const t = db.prepare("UPDATE undangan SET dipakai = datetime('now','localtime'), dipakai_oleh = ? WHERE id = ? AND dipakai IS NULL").run(username, undangan.id);
-        if (!t.changes) throw new Error('undangan terpakai');
-      }
-      if (pertama) catat(nama, 'Membuat akun admin pertama', username);
-      else if (undangan) catat(nama, 'Mendaftar lewat undangan', `${username} (${peran})`);
-      else catat(nama, 'Mendaftar akun (menunggu persetujuan)', username);
-    });
-  } catch {
-    throw new GagalError('Username sudah dipakai. Pilih username lain.');
-  }
-  if (pertama || undangan) {
-    buatSesi(c, id);
+    const r = master.prepare('INSERT INTO pemilik (username, nama, password_hash) VALUES (?, ?, ?)').run(username, nama, hash);
+    master.prepare('INSERT INTO riwayat_pemilik (pemilik, aksi) VALUES (?, ?)').run(nama, 'Membuat akun pemilik platform');
+    buatSesi(c, Number(r.lastInsertRowid), 'pemilik');
     return c.json({ ok: true, masuk: true });
   }
-  return c.json({ ok: true, masuk: false });
+
+  /* ---- akun satker ---- */
+  const h = cariUndangan(body.undangan);
+  let satker: Satker | undefined = h?.satker;
+  if (!h) {
+    if (body.undangan) { daftarPerIp.tambah(ip); throw new GagalError('Tautan undangan tidak berlaku (sudah dipakai, dibatalkan, atau lewat 72 jam). Minta tautan baru kepada admin.', 403); }
+    const kode = String(body.satker ?? '');
+    satker = POLA_KODE_SATKER.test(kode) ? cariSatker(kode) : undefined;
+    if (!satker || satker.status !== 'aktif' || !diSatker(satker, () => ambilPengaturan().pendaftaran_terbuka)) {
+      throw new GagalError('Pendaftaran hanya bisa lewat tautan undangan dari admin satker Anda.', 403);
+    }
+  }
+  const undangan = h?.u;
+  // undangan yang sudah menetapkan username: pendaftar wajib memakai username itu
+  if (undangan?.username && undangan.username.toLowerCase() !== username.toLowerCase()) throw new GagalError(`Gunakan username dari undangan: ${undangan.username}`);
+  cekSandiBaru(sandi, username, undangan?.peran ?? 'operator');
+  const hash = await hashSandi(sandi);
+  daftarPerIp.tambah(ip);
+  return diSatker(satker!, () => {
+    try { pesanUsername(username); } catch { throw new GagalError('Username sudah dipakai. Pilih username lain.'); }
+    let id = 0;
+    try {
+      transaksi(() => {
+        const peran = undangan ? undangan.peran : 'operator';
+        const r = db.prepare('INSERT INTO pengguna (username, nama, password_hash, peran, status) VALUES (?, ?, ?, ?, ?)').run(
+          username, nama, hash, peran, undangan ? 'aktif' : 'menunggu');
+        id = Number(r.lastInsertRowid);
+        if (undangan) {
+          // tandai terpakai; bila undangan sudah dipakai orang lain di saat bersamaan → batalkan
+          const t = db.prepare("UPDATE undangan SET dipakai = datetime('now','localtime'), dipakai_oleh = ? WHERE id = ? AND dipakai IS NULL").run(username, undangan.id);
+          if (!t.changes) throw new Error('undangan terpakai');
+          catat(nama, 'Mendaftar lewat undangan', `${username} (${peran})`);
+        } else catat(nama, 'Mendaftar akun (menunggu persetujuan)', username);
+      });
+    } catch {
+      lepasUsername(username);
+      throw new GagalError('Pendaftaran gagal: username sudah dipakai atau undangan baru saja terpakai.');
+    }
+    tautkanUsername(username, id);
+    if (undangan) {
+      buatSesi(c, id);
+      return c.json({ ok: true, masuk: true });
+    }
+    return c.json({ ok: true, masuk: false });
+  });
 });
 
-/** Catatan setiap percobaan masuk (berhasil maupun gagal) — dilihat admin di Pengaturan → Keamanan. */
-function catatMasuk(c: import('hono').Context, username: string, hasil: string) {
-  db.prepare('INSERT INTO log_masuk (username, ip, user_agent, hasil) VALUES (?, ?, ?, ?)')
-    .run(username.slice(0, 64) || '-', ipKlien(c), (c.req.header('user-agent') ?? '').slice(0, 300), hasil);
+/** Catatan setiap percobaan masuk (berhasil maupun gagal) — admin satker melihat miliknya, pemilik melihat semua. */
+function catatMasuk(c: import('hono').Context, username: string, hasil: string, satkerId: number | null = satkerAktif()?.id ?? null) {
+  master.prepare('INSERT INTO log_masuk (satker_id, username, ip, user_agent, hasil) VALUES (?, ?, ?, ?, ?)')
+    .run(satkerId, username.slice(0, 64) || '-', ipKlien(c), (c.req.header('user-agent') ?? '').slice(0, 300), hasil);
 }
 
 /* Tiket verifikasi 2 langkah: diberikan setelah sandi benar, berlaku 5 menit, ditandatangani server. */
 const MASA_TIKET_MS = 5 * 60e3;
 const ttdTiket = (isi: string) => crypto.createHmac('sha256', kunciRahasia()).update('tiket2fa:' + isi).digest('base64url');
-const buatTiket = (id: number) => { const isi = Buffer.from(JSON.stringify({ id, exp: Date.now() + MASA_TIKET_MS })).toString('base64url'); return `${isi}.${ttdTiket(isi)}`; };
-function bacaTiket(t: unknown): number | null {
-  if (typeof t !== 'string' || t.length > 300) return null;
+const buatTiket = (id: number, kode: string) => { const isi = Buffer.from(JSON.stringify({ id, kode, exp: Date.now() + MASA_TIKET_MS })).toString('base64url'); return `${isi}.${ttdTiket(isi)}`; };
+function bacaTiket(t: unknown): { id: number; kode: string } | null {
+  if (typeof t !== 'string' || t.length > 400) return null;
   const [isi, ttd] = t.split('.');
   if (!isi || !ttd || !samaPersis(ttdTiket(isi), ttd)) return null;
-  try { const { id, exp } = JSON.parse(Buffer.from(isi, 'base64url').toString()); return typeof exp === 'number' && Date.now() < exp && Number.isInteger(id) ? id : null; } catch { return null; }
+  try { const { id, kode, exp } = JSON.parse(Buffer.from(isi, 'base64url').toString()); return typeof exp === 'number' && Date.now() < exp && Number.isInteger(id) && typeof kode === 'string' ? { id, kode } : null; } catch { return null; }
 }
 
 app.post('/api/auth/masuk', async (c) => {
@@ -214,53 +258,74 @@ app.post('/api/auth/masuk', async (c) => {
   // username dinormalisasi sekali, dipakai untuk pembatas DAN pencarian akun
   const u = String(typeof body.username === 'string' ? body.username : '').trim().toLowerCase().slice(0, 64);
   const sandi = typeof body.sandi === 'string' ? body.sandi.slice(0, 256) : '';
-  if (gagalPerAkun.penuh(u) || gagalPerIp.penuh(ip)) { catatMasuk(c, u, 'dikunci sementara'); throw new GagalError(PESAN_TERLALU_BANYAK, 429); }
+  if (gagalPerAkun.penuh(u) || gagalPerIp.penuh(ip)) { catatMasuk(c, u, 'dikunci sementara', null); throw new GagalError(PESAN_TERLALU_BANYAK, 429); }
   // CAPTCHA diperiksa sebelum database & hash sandi supaya bot tidak membebani server
   if (!(await cekTurnstile(body.turnstile, ip, 'masuk'))) {
     gagalPerIp.tambah(ip);
-    catatMasuk(c, u, 'gagal pemeriksaan keamanan');
+    catatMasuk(c, u, 'gagal pemeriksaan keamanan', null);
     throw new GagalError(PESAN_CAPTCHA, 403);
   }
-  const akun = u ? db.prepare('SELECT id, nama, password_hash, status, totp_aktif FROM pengguna WHERE username = ? COLLATE NOCASE').get(u) as
-    | { id: number; nama: string; password_hash: string; status: string; totp_aktif: number } | undefined : undefined;
-  const benar = akun ? await cocokSandi(sandi, akun.password_hash) : await cocokSandiTiruan(sandi);
-  if (!akun || !benar) {
-    gagalPerAkun.tambah(u);
-    gagalPerIp.tambah(ip);
-    catatMasuk(c, u, akun ? 'sandi salah' : 'username tidak dikenal');
-    throw new GagalError('Username atau kata sandi salah.', 401);
+  const gagal = (satkerId: number | null, hasil: string) => {
+    gagalPerAkun.tambah(u); gagalPerIp.tambah(ip);
+    catatMasuk(c, u, hasil, satkerId);
+    return new GagalError('Username atau kata sandi salah.', 401);
+  };
+
+  /* akun pemilik platform */
+  const pemilik = u ? master.prepare('SELECT id, password_hash FROM pemilik WHERE username = ? COLLATE NOCASE').get(u) as { id: number; password_hash: string } | undefined : undefined;
+  if (pemilik) {
+    if (!(await cocokSandi(sandi, pemilik.password_hash))) throw gagal(null, 'sandi salah (pemilik)');
+    gagalPerAkun.hapus(u);
+    buatSesi(c, pemilik.id, 'pemilik');
+    catatMasuk(c, u, 'berhasil (pemilik)', null);
+    return c.json({ ok: true });
   }
-  if (akun.status !== 'aktif') { catatMasuk(c, u, 'belum disetujui'); throw new GagalError('Akun Anda sudah terdaftar tetapi belum disetujui admin. Hubungi admin aplikasi.', 403); }
-  if (akun.totp_aktif) {
-    catatMasuk(c, u, 'sandi benar, menunggu kode 2 langkah');
-    return c.json({ ok: true, perlu2fa: true, tiket: buatTiket(akun.id) });
-  }
-  gagalPerAkun.hapus(u);
-  buatSesi(c, akun.id);
-  catatMasuk(c, u, 'berhasil');
-  return c.json({ ok: true });
+
+  /* akun satker: cari satkernya lewat indeks username */
+  const indeks = u ? master.prepare('SELECT satker_id FROM akun WHERE username = ? COLLATE NOCASE').get(u) as { satker_id: number } | undefined : undefined;
+  const satker = indeks ? cariSatkerId(indeks.satker_id) : undefined;
+  if (!satker) { await cocokSandiTiruan(sandi); throw gagal(null, 'username tidak dikenal'); }
+  return diSatker(satker, async () => {
+    const akun = db.prepare('SELECT id, nama, password_hash, status, totp_aktif FROM pengguna WHERE username = ? COLLATE NOCASE').get(u) as
+      | { id: number; nama: string; password_hash: string; status: string; totp_aktif: number } | undefined;
+    const benar = akun ? await cocokSandi(sandi, akun.password_hash) : await cocokSandiTiruan(sandi);
+    if (!akun || !benar) throw gagal(satker.id, akun ? 'sandi salah' : 'username tidak dikenal');
+    if (satker.status !== 'aktif') { catatMasuk(c, u, 'satker nonaktif'); throw new GagalError('Satker Anda sedang dinonaktifkan oleh pengelola aplikasi.', 403); }
+    if (akun.status !== 'aktif') { catatMasuk(c, u, 'belum disetujui'); throw new GagalError('Akun Anda sudah terdaftar tetapi belum disetujui admin. Hubungi admin aplikasi.', 403); }
+    if (akun.totp_aktif) {
+      catatMasuk(c, u, 'sandi benar, menunggu kode 2 langkah');
+      return c.json({ ok: true, perlu2fa: true, tiket: buatTiket(akun.id, satker.kode) });
+    }
+    gagalPerAkun.hapus(u);
+    buatSesi(c, akun.id);
+    catatMasuk(c, u, 'berhasil');
+    return c.json({ ok: true });
+  });
 });
 
 /** Langkah kedua: kode 6 angka dari aplikasi autentikator. */
 app.post('/api/auth/masuk-2fa', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const ip = ipKlien(c);
-  const id = bacaTiket(body.tiket);
-  if (!id) throw new GagalError('Waktu memasukkan kode sudah habis. Silakan masuk ulang.', 401);
-  const akun = db.prepare("SELECT id, username, totp_rahasia, totp_aktif FROM pengguna WHERE id = ? AND status = 'aktif'").get(id) as
-    { id: number; username: string; totp_rahasia: string | null; totp_aktif: number } | undefined;
-  if (!akun) throw new GagalError('Akun tidak ditemukan.', 401);
-  const u = akun.username.toLowerCase();
-  if (gagalPerAkun.penuh(u) || gagalPerIp.penuh(ip)) { catatMasuk(c, u, 'dikunci sementara'); throw new GagalError(PESAN_TERLALU_BANYAK, 429); }
-  if (!akun.totp_aktif || !akun.totp_rahasia || !cekKodeTotp(akun.totp_rahasia, body.kode)) {
-    gagalPerAkun.tambah(u); gagalPerIp.tambah(ip);
-    catatMasuk(c, u, 'kode 2 langkah salah');
-    throw new GagalError('Kode salah. Periksa 6 angka terbaru di aplikasi autentikator Anda.', 401);
-  }
-  gagalPerAkun.hapus(u);
-  buatSesi(c, akun.id);
-  catatMasuk(c, u, 'berhasil (2 langkah)');
-  return c.json({ ok: true });
+  const t = bacaTiket(body.tiket);
+  const satker = t ? cariSatker(t.kode) : undefined;
+  if (!t || !satker || satker.status !== 'aktif') throw new GagalError('Waktu memasukkan kode sudah habis. Silakan masuk ulang.', 401);
+  return diSatker(satker, () => {
+    const akun = db.prepare("SELECT id, username, totp_rahasia, totp_aktif FROM pengguna WHERE id = ? AND status = 'aktif'").get(t.id) as
+      { id: number; username: string; totp_rahasia: string | null; totp_aktif: number } | undefined;
+    if (!akun) throw new GagalError('Akun tidak ditemukan.', 401);
+    const u = akun.username.toLowerCase();
+    if (gagalPerAkun.penuh(u) || gagalPerIp.penuh(ip)) { catatMasuk(c, u, 'dikunci sementara'); throw new GagalError(PESAN_TERLALU_BANYAK, 429); }
+    if (!akun.totp_aktif || !akun.totp_rahasia || !cekKodeTotp(akun.totp_rahasia, body.kode)) {
+      gagalPerAkun.tambah(u); gagalPerIp.tambah(ip);
+      catatMasuk(c, u, 'kode 2 langkah salah');
+      throw new GagalError('Kode salah. Periksa 6 angka terbaru di aplikasi autentikator Anda.', 401);
+    }
+    gagalPerAkun.hapus(u);
+    buatSesi(c, akun.id);
+    catatMasuk(c, u, 'berhasil (2 langkah)');
+    return c.json({ ok: true });
+  });
 });
 
 app.post('/api/auth/keluar', (c) => {
@@ -272,7 +337,8 @@ app.post('/api/auth/keluar', (c) => {
 
 /* ---------- Unduhan file (alamat sekali pakai berumur 15 menit) ---------- */
 app.get('/api/unduh/:token/:nama?', (c) => {
-  const u = ambilUnduhan(c.req.param('token'), penggunaDariSesi(c)?.id);
+  const s = sesiLengkap(c);
+  const u = ambilUnduhan(c.req.param('token'), s?.penyewa ? pemilikUnduhan(s.pengguna.id, s.penyewa.satker.id) : '');
   if (!u) return c.html('<p style="font-family:sans-serif;padding:2rem">Tautan unduhan sudah kedaluwarsa. Silakan klik tombol unduh lagi di aplikasi.</p>', 410);
   return kirimFile(c, u.buf, u.nama, u.tipe);
 });
@@ -307,6 +373,7 @@ app.use('/api/*', async (c, next) => {
   if (dokumen) return batasDokumen(c, next);
   return next();
 });
+app.route('/api', pemilik);
 app.route('/api', akun);
 app.route('/api', data);
 app.route('/api', laporan);
@@ -329,9 +396,16 @@ serve({ fetch: app.fetch, port: PORT, hostname: '0.0.0.0' }, () => {
 });
 
 /* ---------- Pekerjaan berkala: cadangan harian (+ salinan ke penyimpanan luar), bersih-bersih sesi ---------- */
+/* Tiap satker dicadangkan sendiri-sendiri (file & folder terpisah), berurutan agar server tidak terbebani. */
 function tugasBerkala() {
-  const nama = buatCadanganOtomatis();
-  (nama ? unggahCadanganLuar(nama) : pastikanCadanganLuar()).catch((e) => console.error('[cadangan-luar] gagal:', e));
+  for (const st of master.prepare("SELECT id, kode, nama, status FROM satker WHERE status = 'aktif' ORDER BY id").all() as Satker[]) {
+    try {
+      diSatker(st, () => {
+        const nama = buatCadanganOtomatis();
+        (nama ? unggahCadanganLuar(nama) : pastikanCadanganLuar()).catch((e) => console.error(`[cadangan-luar ${st.kode}] gagal:`, e));
+      });
+    } catch (e) { console.error(`[cadangan ${st.kode}] gagal:`, e); }
+  }
   try { bersihkanSesi(); } catch (e) { console.error(e); }
 }
 tugasBerkala();
