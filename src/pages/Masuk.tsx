@@ -20,7 +20,7 @@ type Mode = 'masuk' | 'daftar' | 'terkirim' | 'kode';
  */
 /** Token undangan dari tautan admin: https://alamat-aplikasi/?undangan=xxxx */
 const tokenUndangan = new URLSearchParams(window.location.search).get('undangan') ?? '';
-/** Tautan khusus pendaftaran akun pemilik: https://alamat-aplikasi/?pemilik=daftar */
+/** Tautan khusus pendaftaran akun Master: https://alamat-aplikasi/?pemilik=daftar */
 const mintaPemilik = new URLSearchParams(window.location.search).get('pemilik') === 'daftar';
 type InfoUndangan = { sah: boolean; peran?: string; untuk?: string | null; username?: string | null; satker?: { kode: string; nama: string } };
 
@@ -158,7 +158,7 @@ export function Masuk({ setup }: { setup: boolean }) {
               <div className="mb-3">
                 {mode === 'masuk' && <p className="mb-1 text-sm font-semibold text-brand-600">Selamat datang kembali 👋</p>}
                 <h2 className="text-2xl font-extrabold tracking-tight text-stone-900">{mode === 'masuk' ? 'Masuk ke akun Anda' : mode === 'kode' ? 'Verifikasi 2 langkah' : 'Daftar akun baru'}</h2>
-                <p className="text-sm text-stone-500">{mode === 'masuk' ? 'Gunakan username dan kata sandi Anda.' : mode === 'kode' ? 'Buka aplikasi autentikator di HP Anda, lalu ketik 6 angka untuk Seemitra Lite.' : daftarPemilik ? 'Akun pemilik mengelola daftar satker. Hanya bisa dibuat sekali.' : undangan?.sah ? 'Akun langsung aktif setelah dibuat.' : 'Akun baru aktif setelah disetujui admin.'}</p>
+                <p className="text-sm text-stone-500">{mode === 'masuk' ? 'Gunakan username dan kata sandi Anda.' : mode === 'kode' ? 'Buka aplikasi autentikator di HP Anda, lalu ketik 6 angka untuk Seemitra Lite.' : daftarPemilik ? 'Akun Master mengendalikan semua satker. Hanya bisa dibuat sekali.' : undangan?.sah ? 'Akun langsung aktif setelah dibuat.' : 'Akun baru aktif setelah disetujui admin.'}</p>
               </div>
 
               {mode === 'daftar' && !setup && undangan?.sah && (
@@ -176,7 +176,7 @@ export function Masuk({ setup }: { setup: boolean }) {
               {mode === 'daftar' && daftarPemilik && (
                 <div className="flex gap-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
                   <Sparkles className="size-5 shrink-0" />
-                  <p>Anda membuat akun <b>pemilik platform</b>. Pemilik membuat satker dan mengundang admin tiap satker, tetapi tidak membuka data mitra satker.</p>
+                  <p>Anda membuat akun <b>Master</b> — satu akun di atas semua satker. Master membuat satker, mengundang admin tiap satker, dan bisa masuk ke satker mana pun.</p>
                 </div>
               )}
               {tokenUndangan && undangan && !undangan.sah && (
@@ -188,7 +188,7 @@ export function Masuk({ setup }: { setup: boolean }) {
               {setup && mode === 'masuk' && (
                 <div className="flex gap-3 rounded-2xl bg-brand-50 p-4 text-sm text-brand-800">
                   <Sparkles className="size-5 shrink-0" />
-                  <p>Aplikasi ini belum memiliki akun. <button type="button" onClick={() => ganti('daftar')} className="font-bold underline">Daftar sekarang</button> untuk membuat akun pemilik platform.</p>
+                  <p>Aplikasi ini belum memiliki akun. <button type="button" onClick={() => ganti('daftar')} className="font-bold underline">Daftar sekarang</button> untuk membuat akun Master.</p>
                 </div>
               )}
 
@@ -211,7 +211,7 @@ export function Masuk({ setup }: { setup: boolean }) {
               {kolomSandi('sandi', 'Kata sandi', mode === 'daftar' ? `Minimal ${daftarPemilik || undangan?.peran === 'admin' ? 10 : 6} karakter, jangan kata umum seperti "12345678". Contoh mudah diingat: kopi-pagi-gunungtua` : undefined)}
               {mode === 'daftar' && kolomSandi('ulang', 'Ulangi kata sandi')}
               {mode === 'daftar' && daftarPemilik && perluKode && (
-                <Kolom label="Kode setup" wajib petunjuk="Isi dengan nilai SETUP_TOKEN di pengaturan server (Railway → Variables). Khusus untuk membuat akun pemilik.">
+                <Kolom label="Kode setup" wajib petunjuk="Isi dengan nilai SETUP_TOKEN di pengaturan server (Railway → Variables). Khusus untuk membuat akun Master.">
                   <Masukan value={f.kode} onChange={(e) => setF({ ...f, kode: e.target.value })} autoComplete="off" className="font-mono" />
                 </Kolom>
               )}

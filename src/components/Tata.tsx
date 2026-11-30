@@ -1,7 +1,7 @@
 /** Tata letak utama: menu samping, bilah atas, dan pencarian cepat (Ctrl+K). */
 import { Kredit } from './Kredit';
 import { Jam } from './Jam';
-import { BookOpenText, CalendarDots, Coins, GearSix, House, Signature, UsersThree } from '@phosphor-icons/react';
+import { BookOpenText, CalendarDots, Coins, Crown, GearSix, House, Signature, UsersThree } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
@@ -119,7 +119,7 @@ export function Tata({ pengguna, children }: { pengguna: Pengguna; children: Rea
           <Avatar nama={pengguna.nama} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-bold text-stone-800">{pengguna.nama}</div>
-            <div className="truncate text-xs text-stone-400"><span className="capitalize">{pengguna.peran}</span>{pengguna.satker && <> · <span title={pengguna.satker.nama}>{pengguna.satker.kode}</span></>}</div>
+            <div className="truncate text-xs text-stone-400"><span className="capitalize">{pengguna.master ? 'Master' : pengguna.peran}</span>{pengguna.satker && <> · <span title={pengguna.satker.nama}>{pengguna.satker.kode}</span></>}</div>
           </div>
           <button onClick={keluar} disabled={keluarProses} title="Keluar" className="rounded-lg p-2 text-stone-400 transition hover:bg-rose-50 hover:text-rose-600"><LogOut className="size-4" /></button>
         </div>
@@ -165,6 +165,7 @@ export function Tata({ pengguna, children }: { pengguna: Pengguna; children: Rea
           <div className="mb-3 hidden justify-end lg:flex"><Jam /></div>
           {/* Transisi halaman memakai animasi CSS (lihat .masuk-halaman di index.css):
               selalu selesai walau pengguna berpindah halaman dengan cepat. */}
+          {pengguna.master && <BilahMaster satker={pengguna.satker} />}
           {pengguna.peran === 'pengamat' && (
             <div className="mb-5 rounded-2xl bg-sky-50 px-4 py-3 text-sm text-sky-800">Anda masuk sebagai <b>pengamat</b>: bisa melihat data, tetapi tidak bisa mengubah, mengekspor, atau melihat NIK/rekening lengkap.</div>
           )}
@@ -239,5 +240,22 @@ function PencarianCepat({ buka, tutup }: { buka: boolean; tutup: () => void }) {
         </motion.div>
       )}
     </AnimatePresence>
+  );
+}
+
+/** Pita penanda saat akun Master sedang berada di dalam satker (kendali penuh) + tombol kembali ke konsol */
+function BilahMaster({ satker }: { satker?: { kode: string; nama: string } }) {
+  const [proses, setProses] = useState(false);
+  const kembali = async () => {
+    setProses(true);
+    try { await api.post('/pemilik/keluar-satker'); } catch { /* tetap muat ulang */ }
+    window.location.replace('/');
+  };
+  return (
+    <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200/70">
+      <Crown className="size-5 shrink-0 text-amber-600" weight="duotone" />
+      <p className="min-w-0 flex-1">Mode <b>Master</b> — Anda sedang mengelola <b>{satker?.nama}</b> ({satker?.kode}) dengan hak penuh admin. Setiap perubahan tercatat atas nama Master.</p>
+      <button onClick={kembali} disabled={proses} className="rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-amber-800 shadow-lembut transition hover:bg-amber-100 disabled:opacity-60">Kembali ke konsol Master</button>
+    </div>
   );
 }

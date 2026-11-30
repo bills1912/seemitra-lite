@@ -1,7 +1,9 @@
 /**
- * KONSOL PEMILIK PLATFORM (multi-satker)
- * Pemilik hanya MENGELOLA satker: membuat, mengganti nama, menonaktifkan/mengaktifkan, mengundang admin satker,
- * dan melihat statistik pemakaian (jumlah saja). Pemilik TIDAK bisa membuka data mitra/kegiatan/honor satker mana pun.
+ * KONSOL MASTER (pemilik platform, multi-satker)
+ * Hierarki: Master (1 akun, di atas semua satker) → Admin satker → Operator / Pengamat.
+ * Master membuat & mengatur satker, mengundang admin, melihat statistik, dan bisa "masuk ke satker" mana pun
+ * dengan kendali penuh seperti admin satker itu. Semua tindakan Master di satker tercatat di riwayat satker
+ * atas nama "<nama> (Master)", dan keluar-masuknya tercatat di riwayat Master.
  */
 import { Hono, type Context } from 'hono';
 import crypto from 'node:crypto';
@@ -17,8 +19,11 @@ export const pemilik = new Hono<Env>();
 pemilik.use('/pemilik/*', wajibPemilik);
 
 const teks = (v: unknown, maks: number) => (typeof v === 'string' ? v.trim().slice(0, maks) : '');
+/** id & nama akun Master yang sedang masuk (sama di konsol maupun saat berada di dalam satker) */
+const idMaster = (c: Context<Env>) => c.get('pengguna').master!;
+const namaMaster = (c: Context<Env>) => (master.prepare('SELECT nama FROM pemilik WHERE id = ?').get(idMaster(c)) as { nama: string }).nama;
 const catatPemilik = (c: Context<Env>, aksi: string, detail?: string) =>
-  master.prepare('INSERT INTO riwayat_pemilik (pemilik, aksi, detail) VALUES (?, ?, ?)').run(c.get('pengguna').nama, aksi, detail ?? null);
+  master.prepare('INSERT INTO riwayat_pemilik (pemilik, aksi, detail) VALUES (?, ?, ?)').run(namaMaster(c), aksi, detail ?? null);
 const POLA_USERNAME = /^[A-Za-z0-9._-]{3,30}$/;
 
 function satkerDariParam(c: Context<Env>): Satker {
@@ -39,8 +44,8 @@ function undangAdmin(c: Context<Env>, st: Satker, untuk: string, username: strin
       throw new GagalError('Username sudah dipesan undangan lain yang masih berlaku.');
     }
     db.prepare(`INSERT INTO undangan (hash_token, peran, untuk, username, dibuat_oleh, kedaluwarsa) VALUES (?, 'admin', ?, ?, ?, datetime('now','localtime', '+${MASA_UNDANGAN_JAM} hours'))`)
-      .run(hashToken(token), untuk || null, username || null, 'Pemilik platform');
-    catat('Pemilik platform', 'Buat undangan admin satker', `${untuk || '-'}${username ? ` (${username})` : ''}`);
+      .run(hashToken(token), untuk || null, username || null, `${namaMaster(c)} (Master)`);
+    catat(`${namaMaster(c)} (Master)`, 'Buat undangan admin satker', `${untuk || '-'}${username ? ` (${username})` : ''}`);
   });
   return { token: `${st.kode}.${token}`, jam: MASA_UNDANGAN_JAM };
 }
@@ -74,8 +79,8 @@ pemilik.get('/pemilik/ringkasan', (c) => {
     const terakhir = (master.prepare("SELECT MAX(waktu) w FROM log_masuk WHERE satker_id = ? AND hasil LIKE 'berhasil%'").get(st.id) as { w: string | null }).w;
     return { ...st, ...angka, sesi_aktif: sesi, terakhir_masuk: terakhir, ukuran_mb: ukuranMb(st.kode) };
   });
-  const p = c.get('pengguna');
-  return c.json({ pemilik: { nama: p.nama, username: p.username }, satker: daftar });
+  const p = master.prepare('SELECT nama, username FROM pemilik WHERE id = ?').get(idMaster(c));
+  return c.json({ pemilik: p, satker: daftar });
 });
 
 /* ---------- Satker baru (database & folder terpisah langsung dibuat) ---------- */
@@ -131,13 +136,35 @@ pemilik.get('/pemilik/riwayat', (c) => c.json(master.prepare('SELECT id, waktu, 
 /* ---------- Sandi pemilik ---------- */
 pemilik.post('/pemilik/ganti-sandi', async (c) => {
   const b = await c.req.json().catch(() => ({}));
-  const p = c.get('pengguna');
+  const p = master.prepare('SELECT id, username FROM pemilik WHERE id = ?').get(idMaster(c)) as { id: number; username: string };
   const r = master.prepare('SELECT password_hash FROM pemilik WHERE id = ?').get(p.id) as { password_hash: string };
   if (typeof b.sandi_lama !== 'string' || !(await cocokSandi(b.sandi_lama, r.password_hash))) throw new GagalError('Kata sandi lama salah.');
   if (typeof b.sandi !== 'string') throw new GagalError('Kata sandi baru wajib diisi.');
   cekSandiBaru(b.sandi, p.username, 'admin');
   master.prepare('UPDATE pemilik SET password_hash = ? WHERE id = ?').run(await hashSandi(b.sandi), p.id);
   cabutSesiPemilik(p.id, bacaSesi(c)?.id); // perangkat lain keluar
-  catatPemilik(c, 'Ganti kata sandi pemilik');
+  catatPemilik(c, 'Ganti kata sandi Master');
+  return c.json({ ok: true });
+});
+
+/* ---------- Masuk ke / keluar dari satker (kendali penuh, tercatat) ---------- */
+pemilik.post('/pemilik/masuk-satker', async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  const st = cariSatkerId(Number(b.id));
+  const sesi = bacaSesi(c);
+  if (!st) throw new GagalError('Satker tidak ditemukan.', 404);
+  if (!sesi || sesi.jenis !== 'pemilik') throw new GagalError('Sesi tidak valid.', 401);
+  master.prepare('UPDATE sesi SET satker_id = ? WHERE id = ?').run(st.id, sesi.id);
+  const nama = namaMaster(c);
+  catatPemilik(c, 'Masuk ke satker', `${st.kode} – ${st.nama}`);
+  diSatker(st, () => catat(`${nama} (Master)`, 'Master masuk ke satker ini'));
+  return c.json({ ok: true });
+});
+pemilik.post('/pemilik/keluar-satker', (c) => {
+  const sesi = bacaSesi(c);
+  if (!sesi || sesi.jenis !== 'pemilik') throw new GagalError('Sesi tidak valid.', 401);
+  const st = sesi.satker_id ? cariSatkerId(sesi.satker_id) : undefined;
+  master.prepare('UPDATE sesi SET satker_id = NULL WHERE id = ?').run(sesi.id);
+  if (st) catatPemilik(c, 'Kembali ke konsol', `${st.kode} – ${st.nama}`);
   return c.json({ ok: true });
 });

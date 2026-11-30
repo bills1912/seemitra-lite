@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'motion/react';
-import { Buildings, ChartBar, ClockCounterClockwise, Key, Plus, SignIn, UsersThree } from '@phosphor-icons/react';
+import { ArrowSquareIn, Buildings, ChartBar, ClockCounterClockwise, Key, Plus, SignIn, UsersThree } from '@phosphor-icons/react';
 import { Check, Copy, Link2, LogOut, MessageCircle, Pencil, Power } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAksi } from '../lib/hooks';
@@ -12,9 +12,10 @@ import { Kredit } from '../components/Kredit';
 import { Jam } from '../components/Jam';
 
 /**
- * KONSOL PEMILIK PLATFORM
- * Pemilik mengelola daftar satker (buat, ganti nama, aktif/nonaktif, undang admin) dan melihat statistik pemakaian.
- * Data mitra/kegiatan/honor tiap satker TIDAK bisa dibuka dari sini — hanya jumlahnya.
+ * KONSOL MASTER
+ * Hierarki: Master (1 akun) → Admin satker → Operator / Pengamat.
+ * Master mengelola daftar satker (buat, ganti nama, aktif/nonaktif, undang admin), melihat statistik,
+ * dan bisa "Masuk" ke satker mana pun dengan kendali penuh (tercatat atas nama Master).
  */
 type SatkerRingkas = {
   id: number; kode: string; nama: string; status: 'aktif' | 'nonaktif'; dibuat: string;
@@ -43,14 +44,14 @@ export function KonsolPemilik({ pengguna }: { pengguna: Pengguna }) {
           <img src="/logo.svg" alt="" className="size-9" />
           <div className="min-w-0 flex-1">
             <div className="text-[16px] font-extrabold leading-tight tracking-tight text-stone-900">Seemitra <span className="text-brand-600">Lite</span></div>
-            <div className="text-xs font-medium text-stone-400">Konsol pemilik platform</div>
+            <div className="text-xs font-medium text-stone-400">Konsol Master</div>
           </div>
           <div className="hidden sm:block"><Jam /></div>
           <div className="flex items-center gap-2 rounded-2xl bg-white py-1.5 pl-1.5 pr-1 shadow-lembut">
             <Avatar nama={pengguna.nama} />
             <div className="hidden min-w-0 sm:block">
               <div className="max-w-[9rem] truncate text-sm font-bold text-stone-800">{pengguna.nama}</div>
-              <div className="text-xs text-stone-400">Pemilik</div>
+              <div className="text-xs text-stone-400">Master</div>
             </div>
             <button onClick={keluar} disabled={keluarProses} title="Keluar" className="rounded-lg p-2 text-stone-400 transition hover:bg-rose-50 hover:text-rose-600"><LogOut className="size-4" /></button>
           </div>
@@ -60,7 +61,7 @@ export function KonsolPemilik({ pengguna }: { pengguna: Pengguna }) {
         <div className="mb-5 overflow-x-auto">
           <Segmen id="tab-pemilik" nilai={tab} ubah={setTab} opsi={[
             { nilai: 'satker', label: 'Satker' }, { nilai: 'masuk', label: 'Catatan masuk' },
-            { nilai: 'riwayat', label: 'Riwayat pemilik' }, { nilai: 'akun', label: 'Akun saya' },
+            { nilai: 'riwayat', label: 'Riwayat Master' }, { nilai: 'akun', label: 'Akun saya' },
           ]} />
         </div>
         {tab === 'satker' && <TabSatker />}
@@ -80,6 +81,7 @@ function TabSatker() {
   const [ubah, setUbah] = useState<SatkerRingkas | null>(null);
   const [undang, setUndang] = useState<SatkerRingkas | null>(null);
   const { konfirmasi } = useUmpan();
+  const masuk = useAksi((s: SatkerRingkas) => api.post('/pemilik/masuk-satker', { id: s.id }), { setelah: () => window.location.replace('/') });
   const status = useAksi((a: { s: SatkerRingkas; status: 'aktif' | 'nonaktif' }) => api.put(`/pemilik/satker/${a.s.id}`, { status: a.status }), {
     sukses: (_r, a) => (a.status === 'aktif' ? `${a.s.nama} diaktifkan kembali.` : `${a.s.nama} dinonaktifkan. Semua penggunanya sudah dikeluarkan.`),
   });
@@ -88,7 +90,7 @@ function TabSatker() {
   const kartuAngka = [
     { label: 'Satker', nilai: data.satker.length, sub: `${data.satker.filter((s) => s.status === 'aktif').length} aktif`, ikon: Buildings },
     { label: 'Pengguna', nilai: total.pengguna, sub: 'akun aktif di semua satker', ikon: UsersThree },
-    { label: 'Mitra terdaftar', nilai: total.mitra, sub: 'jumlah saja, data tidak dibuka', ikon: ChartBar },
+    { label: 'Mitra terdaftar', nilai: total.mitra, sub: 'di semua satker', ikon: ChartBar },
     { label: 'Sedang masuk', nilai: total.sesi, sub: 'sesi aktif saat ini', ikon: SignIn },
   ];
   return (
@@ -96,7 +98,7 @@ function TabSatker() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-stone-900">Halo, {data.pemilik.nama.split(' ')[0]} 👋</h1>
-          <p className="text-sm text-stone-500">Setiap satker punya database sendiri — data tidak tercampur dan tidak saling memperlambat.</p>
+          <p className="text-sm text-stone-500">Setiap satker punya database sendiri — data tidak tercampur dan tidak saling memperlambat. Tekan <b>Masuk</b> untuk mengelola satker sebagai Master.</p>
         </div>
         <Tombol ikon={<Plus className="size-4" weight="bold" />} onClick={() => setBuatBaru(true)}>Tambah satker</Tombol>
       </div>
@@ -138,6 +140,7 @@ function TabSatker() {
                 <p className="mt-2 text-xs text-stone-500">{s.menunggu > 0 && `${s.menunggu} pendaftar menunggu persetujuan admin. `}{s.undangan > 0 && `${s.undangan} undangan belum dipakai.`}</p>
               )}
               <div className="mt-3 flex flex-wrap gap-2">
+                <Tombol kecil ikon={<ArrowSquareIn className="size-3.5" weight="bold" />} memuat={masuk.isPending && masuk.variables?.id === s.id} onClick={() => masuk.mutate(s)}>Masuk</Tombol>
                 <Tombol kecil varian="lembut" ikon={<Link2 className="size-3.5" />} disabled={s.status !== 'aktif'} onClick={() => setUndang(s)}>Undang admin</Tombol>
                 <Tombol kecil varian="hantu" ikon={<Pencil className="size-3.5" />} onClick={() => setUbah(s)}>Ganti nama</Tombol>
                 {s.status === 'aktif' ? (
@@ -260,7 +263,7 @@ function TabLogMasuk() {
     <Kartu className="overflow-hidden">
       <div className="border-b border-stone-100 px-4 py-3">
         <h2 className="font-bold text-stone-900">Catatan masuk semua satker</h2>
-        <p className="text-xs text-stone-500">300 percobaan masuk terakhir. Satker “–” = username tidak dikenal atau akun pemilik.</p>
+        <p className="text-xs text-stone-500">300 percobaan masuk terakhir. Satker “–” = username tidak dikenal atau akun Master.</p>
       </div>
       <div className="max-h-[65vh] overflow-auto">
         <table className="w-full text-sm">
@@ -287,7 +290,7 @@ function TabRiwayat() {
   if (!data) return <Memuat />;
   return (
     <Kartu className="p-4">
-      <h2 className="mb-3 flex items-center gap-2 font-bold text-stone-900"><ClockCounterClockwise className="size-5 text-brand-600" weight="duotone" />Riwayat tindakan pemilik</h2>
+      <h2 className="mb-3 flex items-center gap-2 font-bold text-stone-900"><ClockCounterClockwise className="size-5 text-brand-600" weight="duotone" />Riwayat tindakan Master</h2>
       {!data.length ? <p className="text-sm text-stone-400">Belum ada.</p> : (
         <ol className="space-y-2">
           {data.map((r) => (
@@ -309,8 +312,8 @@ function TabAkun() {
   });
   return (
     <Kartu className="max-w-lg p-5">
-      <h2 className="mb-1 flex items-center gap-2 font-bold text-stone-900"><Key className="size-5 text-brand-600" weight="duotone" />Ganti kata sandi pemilik</h2>
-      <p className="mb-4 text-sm text-stone-500">Minimal 10 karakter. Simpan baik-baik: akun pemilik tidak bisa direset oleh admin satker.</p>
+      <h2 className="mb-1 flex items-center gap-2 font-bold text-stone-900"><Key className="size-5 text-brand-600" weight="duotone" />Ganti kata sandi Master</h2>
+      <p className="mb-4 text-sm text-stone-500">Minimal 10 karakter. Simpan baik-baik: akun Master tidak bisa direset oleh admin satker.</p>
       <div className="space-y-3">
         <Kolom label="Kata sandi lama" wajib><Masukan type="password" autoComplete="current-password" value={f.sandi_lama} onChange={(e) => setF({ ...f, sandi_lama: e.target.value })} /></Kolom>
         <Kolom label="Kata sandi baru" wajib><Masukan type="password" autoComplete="new-password" value={f.sandi} onChange={(e) => setF({ ...f, sandi: e.target.value })} /></Kolom>

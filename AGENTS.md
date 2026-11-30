@@ -17,7 +17,10 @@ Multi-satker (lihat komentar atas `server/db.ts`):
 - `DATA_DIR/satker/<kode>/seemitra.db` (+ `template/`, `cadangan/`) = data tiap satker. `db` otomatis menunjuk ke satker milik permintaan (AsyncLocalStorage); di luar permintaan pakai `diSatker(satker, fn)`.
 - Username unik di semua satker: setiap tambah/hapus pengguna wajib lewat `pesanUsername`/`tautkanUsername`/`lepasUsername`.
 - Id pengguna bisa sama di satker lain → apa pun yang disimpan di master (sesi, unduhan, log) selalu disertai `satker_id`.
-- Peran `pemilik` hanya boleh ke `/api/pemilik/*` dan tidak pernah membuka data satker (hanya jumlah).
+- Hierarki: **Master** (akun `pemilik`, satu saja, di master.db) → admin satker → operator/pengamat.
+  Di konsol, Master hanya boleh ke `/api/pemilik/*`. Lewat `POST /api/pemilik/masuk-satker` sesi Master diberi `satker_id` dan ia bertindak sebagai admin satker itu
+  (`pengguna.master` = id Master, `pengguna.id` NEGATIF agar tidak bentrok dengan id pengguna satker, nama "<nama> (Master)" di riwayat).
+  `/api/akun/*` dan `/api/ganti-sandi` ditolak untuk Master — akunnya dikelola dari konsol.
 
 Struktur: `server/` (API Hono + SQLite), `src/pages/` (halaman React), `src/components/ui.tsx` (komponen dasar), `templates/` (template Word bawaan).
 
@@ -30,5 +33,5 @@ Keamanan (lihat `docs/PERBAIKAN-KEAMANAN.md`):
 - Endpoint baru yang mengambil data massal: pasang batas laju per pengguna (`batasiPengguna` di `server/pembatas.ts`) dan `catat()` jumlah barisnya.
 - Tabel `riwayat` berantai hash dan dilindungi trigger: JANGAN UPDATE/DELETE riwayat; tulis hanya lewat `catat()`.
 - Cadangan: kolom rahasia (`password_hash`, `totp_rahasia`) tidak diekspor; `pengguna` & `riwayat` tidak ditimpa saat pemulihan. Unduhan cadangan selalu dienkripsi (`server/enkripsi.ts`).
-- Peran: `admin`, `operator`, `pengamat` (hanya GET). Ekspor/SPK/BAST dicek dengan `bolehEkspor()`.
+- Peran: `admin` (admin satker), `operator`, `pengamat` (hanya GET); di atasnya Master (lihat Multi-satker). Ekspor/SPK/BAST dicek dengan `bolehEkspor()`.
 - Permintaan POST/PUT/DELETE harus berasal dari halaman aplikasi sendiri (cek Origin di `server/index.ts`). Domain baru → tambahkan ke `ALAMAT_APLIKASI`.

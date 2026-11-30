@@ -31,7 +31,8 @@ export function HalamanPengaturan() {
   const [param, setParam] = useSearchParams();
   const { data: saya } = useSaya();
   const admin = saya?.pengguna?.peran === 'admin';
-  const tabs = TAB.filter((t) => admin || !t.admin);
+  // Master yang masuk ke satker: akunnya dikelola dari konsol Master, jadi tab "Akun saya" disembunyikan
+  const tabs = TAB.filter((t) => (admin || !t.admin) && !(saya?.pengguna?.master && t.id === 'akun'));
   const tab = tabs.find((t) => t.id === param.get('tab'))?.id ?? tabs[0].id;
 
   return (

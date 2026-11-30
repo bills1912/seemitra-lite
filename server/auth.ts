@@ -7,6 +7,8 @@ import { master, kunciRahasia, konteksPengguna, konteksSatker, bukaSatker, cariS
 
 export type Pengguna = {
   id: number; username: string; nama: string; peran: 'admin' | 'operator' | 'pengamat' | 'pemilik'; boleh_ekspor: number; totp_aktif: number;
+  /** id akun Master (pemilik platform). Ada bila yang masuk adalah Master — di konsol maupun saat masuk ke satker. */
+  master?: number;
   /** satker tempat akun berada (kosong untuk akun pemilik platform) */
   satker?: { kode: string; nama: string };
 };
@@ -117,7 +119,17 @@ export function sesiLengkap(c: Context): { pengguna: Pengguna; penyewa: ReturnTy
   if (!s) return null;
   if (s.jenis === 'pemilik') {
     const p = master.prepare('SELECT id, username, nama FROM pemilik WHERE id = ?').get(s.pengguna_id) as { id: number; username: string; nama: string } | undefined;
-    return p ? { pengguna: { ...p, peran: 'pemilik', boleh_ekspor: 0, totp_aktif: 0 }, penyewa: null } : null;
+    if (!p) return null;
+    // Master yang sedang "masuk ke satker" bertindak sebagai admin satker itu (kendali penuh, tercatat atas nama Master).
+    // id dibuat NEGATIF agar tidak pernah sama dengan id pengguna mana pun di database satker.
+    const st = s.satker_id ? cariSatkerId(s.satker_id) : undefined;
+    if (st) {
+      return {
+        pengguna: { id: -p.id, username: p.username, nama: `${p.nama} (Master)`, peran: 'admin', boleh_ekspor: 1, totp_aktif: 0, master: p.id, satker: { kode: st.kode, nama: st.nama } },
+        penyewa: bukaSatker(st),
+      };
+    }
+    return { pengguna: { ...p, peran: 'pemilik', boleh_ekspor: 0, totp_aktif: 0, master: p.id }, penyewa: null };
   }
   const satker = s.satker_id ? cariSatkerId(s.satker_id) : undefined;
   if (!satker || satker.status !== 'aktif') return null;
@@ -139,16 +151,20 @@ export async function wajibLogin(c: Context<Env>, next: Next) {
   const s = sesiLengkap(c);
   if (!s) return c.json({ pesan: 'Sesi berakhir, silakan masuk kembali.' }, 401);
   c.set('pengguna', s.pengguna);
-  // akun pemilik hanya boleh ke rute /api/pemilik/* (tidak punya akses ke data satker mana pun)
+  // Master di konsol: hanya rute /api/pemilik/* — pilih "Masuk" pada satker untuk membuka datanya
   if (!s.penyewa) {
-    if (!c.req.path.startsWith('/api/pemilik/')) return c.json({ pesan: 'Akun pemilik hanya mengelola satker, tidak membuka data satker.' }, 403);
+    if (!c.req.path.startsWith('/api/pemilik/')) return c.json({ pesan: 'Pilih satker dulu di konsol Master untuk membuka datanya.' }, 403);
     return next();
+  }
+  // Master di dalam satker: akun & kata sandi Master dikelola dari konsol, bukan menu Akun satker
+  if (s.pengguna.master && (c.req.path.startsWith('/api/akun/') || c.req.path === '/api/ganti-sandi')) {
+    return c.json({ pesan: 'Akun Master dikelola dari konsol Master (menu Akun saya).' }, 403);
   }
   // `db` & catat() selama permintaan ini menunjuk ke satker pengguna
   await konteksSatker.run(s.penyewa, () => konteksPengguna.run({ id: s.pengguna.id }, next));
 }
 export async function wajibPemilik(c: Context<Env>, next: Next) {
-  if (c.get('pengguna')?.peran !== 'pemilik') return c.json({ pesan: 'Hanya pemilik platform yang dapat melakukan ini.' }, 403);
+  if (!c.get('pengguna')?.master) return c.json({ pesan: 'Hanya akun Master yang dapat melakukan ini.' }, 403);
   await next();
 }
 export async function wajibAdmin(c: Context<Env>, next: Next) {

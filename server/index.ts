@@ -174,17 +174,17 @@ app.post('/api/auth/daftar', async (c) => {
 
   /* ---- akun pemilik (sekali saja) ---- */
   if (body.jenis === 'pemilik') {
-    if (adaPemilik()) throw new GagalError('Akun pemilik sudah terdaftar.', 403);
+    if (adaPemilik()) throw new GagalError('Akun Master sudah terdaftar (hanya boleh satu).', 403);
     if (perluKodePemilik() && (!SETUP_TOKEN || !samaPersis(String(body.kode_setup ?? '').trim(), SETUP_TOKEN))) {
       daftarPerIp.tambah(ip);
-      throw new GagalError(SETUP_TOKEN ? 'Kode setup salah.' : 'Pendaftaran pemilik memerlukan SETUP_TOKEN di pengaturan server (Railway → Variables).', 403);
+      throw new GagalError(SETUP_TOKEN ? 'Kode setup salah.' : 'Pendaftaran Master memerlukan SETUP_TOKEN di pengaturan server (Railway → Variables).', 403);
     }
     cekSandiBaru(sandi, username, 'admin');
     if (usernameTerpakai(username)) throw new GagalError('Username sudah dipakai. Pilih username lain.');
     const hash = await hashSandi(sandi);
     daftarPerIp.tambah(ip);
     const r = master.prepare('INSERT INTO pemilik (username, nama, password_hash) VALUES (?, ?, ?)').run(username, nama, hash);
-    master.prepare('INSERT INTO riwayat_pemilik (pemilik, aksi) VALUES (?, ?)').run(nama, 'Membuat akun pemilik platform');
+    master.prepare('INSERT INTO riwayat_pemilik (pemilik, aksi) VALUES (?, ?)').run(nama, 'Membuat akun Master');
     buatSesi(c, Number(r.lastInsertRowid), 'pemilik');
     return c.json({ ok: true, masuk: true });
   }
@@ -274,10 +274,10 @@ app.post('/api/auth/masuk', async (c) => {
   /* akun pemilik platform */
   const pemilik = u ? master.prepare('SELECT id, password_hash FROM pemilik WHERE username = ? COLLATE NOCASE').get(u) as { id: number; password_hash: string } | undefined : undefined;
   if (pemilik) {
-    if (!(await cocokSandi(sandi, pemilik.password_hash))) throw gagal(null, 'sandi salah (pemilik)');
+    if (!(await cocokSandi(sandi, pemilik.password_hash))) throw gagal(null, 'sandi salah (Master)');
     gagalPerAkun.hapus(u);
     buatSesi(c, pemilik.id, 'pemilik');
-    catatMasuk(c, u, 'berhasil (pemilik)', null);
+    catatMasuk(c, u, 'berhasil (Master)', null);
     return c.json({ ok: true });
   }
 

@@ -4,7 +4,7 @@
  * Data disimpan di memori server; hilang saat server dijalankan ulang (cukup untuk tujuan ini).
  */
 import type { Context, Next } from 'hono';
-import { catat } from './db.ts';
+import { catat, satkerAktif } from './db.ts';
 import type { Env } from './auth.ts';
 
 export function buatPembatas(maks: number, jendelaMs: number, ukuranMaks = 20000) {
@@ -40,7 +40,8 @@ export function batasiPengguna(kelompok: string, maks: number, jendelaMs: number
   const p = buatPembatas(maks, jendelaMs);
   return async (c: Context<Env>, next: Next) => {
     const saya = c.get('pengguna');
-    const k = String(saya?.id ?? 0);
+    // id pengguna bisa sama di satker lain → kunci = satker + pengguna
+    const k = `${satkerAktif()?.id ?? 0}:${saya?.id ?? 0}`;
     if (p.penuh(k)) {
       const e = p.ambil(k);
       if (e && !e.dicatat) { e.dicatat = true; catat(saya?.nama, 'Dibatasi: terlalu banyak permintaan', kelompok); }
