@@ -96,12 +96,22 @@ function ukuranMb(kode: string) {
 }
 
 /* ---------- Info aplikasi ---------- */
+
+/** Versi aplikasi (dari "version" di package.json) + kode commit build Railway — ditampilkan sebagai chip di Master Admin. */
+const VERSI = (() => {
+  for (const p of ['../../package.json']) {
+    try { const v = JSON.parse(fs.readFileSync(new URL(p, import.meta.url), 'utf8')); if (v.versi || v.version) return String(v.versi ?? v.version); } catch { /* coba berikutnya */ }
+  }
+  return null;
+})();
+const KOMIT = (process.env.RAILWAY_GIT_COMMIT_SHA ?? '').slice(0, 7) || null;
+
 apiMaster.get('/master/info', (c) => {
   const satker = master.prepare('SELECT id, kode, nama, status FROM satker').all() as Satker[];
   const pengguna = satker.reduce((p, s) => p + hitung(s).pengguna, 0);
   const terakhir = (master.prepare("SELECT MAX(waktu) w FROM log_masuk WHERE hasil LIKE 'berhasil%'").get() as { w: string | null }).w;
   return c.json({
-    aplikasi: 'seemitra-lite', nama: 'Seemitra Lite', protokol: 1,
+    aplikasi: 'seemitra-lite', nama: 'Seemitra Lite', protokol: 1, versi: VERSI, komit: KOMIT,
     keterangan: 'Administrasi kegiatan mitra statistik: penugasan, honor, SBML, SPK & BAST',
     peran: [
       { kode: 'admin', nama: 'Admin satker', keterangan: 'Semua akses di satkernya + kelola pengguna' },

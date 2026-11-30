@@ -46,3 +46,5 @@ Keamanan (lihat `docs/PERBAIKAN-KEAMANAN.md`):
 - Cadangan: kolom rahasia (`password_hash`, `totp_rahasia`) tidak diekspor; `pengguna` & `riwayat` tidak ditimpa saat pemulihan. Unduhan cadangan selalu dienkripsi (`server/enkripsi.ts`).
 - Peran: `admin` (admin satker), `operator`, `pengamat` (hanya GET); di atasnya Master (lihat Multi-satker). Ekspor/SPK/BAST dicek dengan `bolehEkspor()`.
 - Permintaan POST/PUT/DELETE harus berasal dari halaman aplikasi sendiri (cek Origin di `server/index.ts`). Domain baru → tambahkan ke `ALAMAT_APLIKASI`.
+
+- **Versi**: ubah `"version"` di `package.json` → chip di kaki halaman (`src/components/ChipVersi.tsx`) dan `versi` di `/api/master/info` (Master Admin). Naikkan setiap rilis yang terlihat pengguna.

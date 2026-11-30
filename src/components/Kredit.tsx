@@ -3,6 +3,7 @@
  * Sesuai LICENSE, keterangan ini tidak boleh dihapus atau disembunyikan.
  */
 import { cx } from './ui';
+import { ChipVersi } from './ChipVersi';
 
 export const PEMBUAT = { nama: 'Bill Van Ricardo Zalukhu', github: 'bills1912', tahun: 2026 };
 
@@ -26,6 +27,7 @@ export function Kredit({ className }: { className?: string }) {
         className="inline-flex items-center gap-1 rounded-md px-1 font-semibold text-stone-500 transition-colors hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-brand-500">
         <LogoGithub className="size-3.5" /> github.com/{github}
       </a>
+      <ChipVersi />
     </footer>
   );
 }
