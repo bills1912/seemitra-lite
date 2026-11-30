@@ -28,6 +28,12 @@ Integrasi Auto POK (`server/routes/pok.ts`, `src/components/Pok.tsx`):
 - Kegiatan menyimpan `pok_item` (kunci tetap rincian POK, sama di setiap revisi) + `pok_info` (salinan angka saat dipilih).
 - Setiap POST/PUT/DELETE di rute data menjadwalkan sinkron pemakaian honor ke Auto POK (`jadwalkanSinkron`, digabung 20 detik).
 
+Master Admin (`server/routes/master.ts`, repo `bills1912/master-admin-apps`):
+- `/api/master/*` dipanggil server Master Admin, ditandatangani HMAC-SHA256 dengan `MASTER_API_SECRET` (+ waktu ±5 menit, nonce sekali pakai). Kosong = mati (503). Dipasang SEBELUM `wajibLogin`.
+- Protokol sama dengan Auto POK: `info`, `satker` (GET/POST/PATCH), `satker/:id/pengguna` (GET; POST = buat UNDANGAN), `pengguna/:id` (PATCH, wajib `satkerId`), `riwayat`, `sso`.
+- SSO: `POST /api/master/sso` → token 60 detik → `GET /api/sso/<token>` membuat sesi Master (pemilik), opsional langsung masuk satker.
+- Kode satker Seemitra (4 angka) tidak bisa diubah lewat API (dipakai sebagai nama folder data).
+
 Struktur: `server/` (API Hono + SQLite), `src/pages/` (halaman React), `src/components/ui.tsx` (komponen dasar), `templates/` (template Word bawaan).
 
 Keamanan (lihat `docs/PERBAIKAN-KEAMANAN.md`):

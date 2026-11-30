@@ -14,6 +14,7 @@ import path from 'node:path';
 import { db, master, ambilPengaturan, buatCadanganOtomatis, catat, kunciRahasia, transaksi, DATA_DIR, POLA_KODE_SATKER, cariSatker, cariSatkerId, diSatker, satkerAktif, usernameTerpakai, pesanUsername, tautkanUsername, lepasUsername, type Satker } from './db.ts';
 import { bacaSesi, bersihkanSesi, buatSesi, cabutSesi, cocokSandi, cocokSandiTiruan, hapusSesi, hashSandi, sesiLengkap, bolehEkspor, PESAN_TANPA_IZIN_EKSPOR, wajibLogin, type Env } from './auth.ts';
 import { pemilik } from './routes/pemilik.ts';
+import { apiMaster } from './routes/master.ts';
 import { pok, sinkronPemakaian } from './routes/pok.ts';
 import { cekSandiBaru } from './sandi.ts';
 import { cekKodeTotp } from './totp.ts';
@@ -344,6 +345,9 @@ app.get('/api/unduh/:token/:nama?', (c) => {
   if (!u) return c.html('<p style="font-family:sans-serif;padding:2rem">Tautan unduhan sudah kedaluwarsa. Silakan klik tombol unduh lagi di aplikasi.</p>', 410);
   return kirimFile(c, u.buf, u.nama, u.tipe);
 });
+
+/* ---------- API Master Admin (tanda tangan HMAC) & login sekali klik — sebelum wajibLogin ---------- */
+app.route('/api', apiMaster);
 
 /* ---------- API yang memerlukan login ---------- */
 app.use('/api/*', wajibLogin);
