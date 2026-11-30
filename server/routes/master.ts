@@ -112,7 +112,7 @@ apiMaster.get('/master/info', (c) => {
     kolomSatker: { kode: 'Kode satker (4 angka BPS, mis. 1220)' },
     caraBuatPengguna: 'undangan',
     multiSatker: true,
-    fitur: ['statistik', 'log-masuk', 'sesi', 'integrasi-pok', 'sso-pengguna'],
+    fitur: ['statistik', 'riwayat', 'log-masuk', 'sesi', 'integrasi-pok', 'sso-pengguna'],
   });
 });
 
