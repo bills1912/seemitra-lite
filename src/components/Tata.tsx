@@ -3,6 +3,7 @@ import { Kredit } from './Kredit';
 import { Jam } from './Jam';
 import { BookOpenText, CalendarDots, Coins, Crown, GearSix, House, Signature, UsersThree } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useKunciGulir } from '../lib/kunciGulir';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import { useQuery } from '@tanstack/react-query';
@@ -49,6 +50,7 @@ export function Tata({ pengguna, children }: { pengguna: Pengguna; children: Rea
   const [cari, setCari] = useState(false);
   const lokasi = useLocation();
   useEffect(() => setLaci(false), [lokasi.pathname]);
+  useKunciGulir(laci);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCari((v) => !v); }
@@ -151,7 +153,7 @@ export function Tata({ pengguna, children }: { pengguna: Pengguna; children: Rea
           <motion.div className="fixed inset-0 z-40 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <div className="absolute inset-0 bg-stone-900/30" onClick={() => setLaci(false)} />
             <motion.aside initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ type: 'spring', stiffness: 330, damping: 34 }}
-              className="absolute inset-y-0 left-0 w-72 bg-stone-50">
+              className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto overscroll-contain bg-stone-50">
               <button onClick={() => setLaci(false)} className="absolute right-3 top-3 rounded-xl p-2 hover:bg-stone-200"><X className="size-5" /></button>
               {isiMenu(false)}
             </motion.aside>

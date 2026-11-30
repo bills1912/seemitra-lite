@@ -3,6 +3,7 @@
  * Ubah warna/bentuk di sini, dan seluruh aplikasi ikut berubah.
  */
 import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useKunciGulir } from '../lib/kunciGulir';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, animate, motion, useMotionValue, useTransform, type HTMLMotionProps } from 'motion/react';
 import { ChevronLeft, ChevronRight, Loader2, Search, X } from 'lucide-react';
@@ -296,6 +297,7 @@ export function Laci({ buka, tutup, children, lebar = 'max-w-xl' }: { buka: bool
 }
 
 function useEsc(aktif: boolean, fn: () => void) {
+  useKunciGulir(aktif);
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => {
