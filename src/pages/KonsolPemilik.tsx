@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import { ArrowSquareIn, Buildings, ChartBar, ClockCounterClockwise, Key, Plus, SignIn, UsersThree } from '@phosphor-icons/react';
-import { Check, Copy, Link2, LogOut, MessageCircle, Pencil, Power } from 'lucide-react';
+import { Check, Copy, Link2, LogOut, MessageCircle, Pencil, Power, Unplug, Wallet } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAksi } from '../lib/hooks';
 import type { Pengguna } from '../lib/types';
@@ -21,6 +21,8 @@ type SatkerRingkas = {
   id: number; kode: string; nama: string; status: 'aktif' | 'nonaktif'; dibuat: string;
   pengguna: number; admin: number; menunggu: number; undangan: number; mitra: number; kegiatan: number; penugasan: number;
   sesi_aktif: number; terakhir_masuk: string | null; ukuran_mb: number;
+  /** sambungan Auto POK (diatur Master) */
+  pok: { url: string; disimpan: string; oleh: string; kunciTerbaca: boolean } | null;
 };
 type Ringkasan = { pemilik: { nama: string; username: string }; satker: SatkerRingkas[] };
 type LogMasuk = { id: number; waktu: string; username: string; ip: string | null; hasil: string; satker: string | null };
@@ -80,6 +82,7 @@ function TabSatker() {
   const [buatBaru, setBuatBaru] = useState(false);
   const [ubah, setUbah] = useState<SatkerRingkas | null>(null);
   const [undang, setUndang] = useState<SatkerRingkas | null>(null);
+  const [aturPok, setAturPok] = useState<SatkerRingkas | null>(null);
   const { konfirmasi } = useUmpan();
   const masuk = useAksi((s: SatkerRingkas) => api.post('/pemilik/masuk-satker', { id: s.id }), { setelah: () => window.location.replace('/') });
   const status = useAksi((a: { s: SatkerRingkas; status: 'aktif' | 'nonaktif' }) => api.put(`/pemilik/satker/${a.s.id}`, { status: a.status }), {
@@ -124,6 +127,7 @@ function TabSatker() {
                     <h3 className="truncate font-bold text-stone-900">{s.nama}</h3>
                     <Lencana warna={s.status === 'aktif' ? 'hijau' : 'abu'} titik>{s.status === 'aktif' ? 'Aktif' : 'Nonaktif'}</Lencana>
                     {s.admin === 0 && <Lencana warna="kuning">Belum ada admin</Lencana>}
+                    {s.pok ? <Lencana warna={s.pok.kunciTerbaca ? 'brand' : 'merah'}>{s.pok.kunciTerbaca ? 'Auto POK' : 'Auto POK perlu disimpan ulang'}</Lencana> : null}
                   </div>
                   <p className="mt-0.5 text-xs text-stone-400">Masuk terakhir: {s.terakhir_masuk ?? 'belum pernah'} · {s.ukuran_mb.toLocaleString('id-ID')} MB</p>
                 </div>
@@ -142,6 +146,7 @@ function TabSatker() {
               <div className="mt-3 flex flex-wrap gap-2">
                 <Tombol kecil ikon={<ArrowSquareIn className="size-3.5" weight="bold" />} memuat={masuk.isPending && masuk.variables?.id === s.id} onClick={() => masuk.mutate(s)}>Masuk</Tombol>
                 <Tombol kecil varian="lembut" ikon={<Link2 className="size-3.5" />} disabled={s.status !== 'aktif'} onClick={() => setUndang(s)}>Undang admin</Tombol>
+                <Tombol kecil varian="hantu" ikon={<Wallet className="size-3.5" />} onClick={() => setAturPok(s)}>{s.pok ? 'Auto POK' : 'Hubungkan Auto POK'}</Tombol>
                 <Tombol kecil varian="hantu" ikon={<Pencil className="size-3.5" />} onClick={() => setUbah(s)}>Ganti nama</Tombol>
                 {s.status === 'aktif' ? (
                   <Tombol kecil varian="hantu" className="text-rose-600 hover:bg-rose-50" ikon={<Power className="size-3.5" />}
@@ -157,6 +162,7 @@ function TabSatker() {
       <JendelaSatkerBaru buka={buatBaru} tutup={() => setBuatBaru(false)} />
       <JendelaGantiNama satker={ubah} tutup={() => setUbah(null)} />
       <JendelaUndangAdmin satker={undang} tutup={() => setUndang(null)} />
+      <JendelaAutoPok satker={aturPok} tutup={() => setAturPok(null)} />
     </div>
   );
 }
@@ -251,6 +257,50 @@ function JendelaUndangAdmin({ satker, tutup }: { satker: SatkerRingkas | null; t
           <Kolom label="Username" petunjuk="Boleh dikosongkan."><Masukan value={f.username} maxLength={30} onChange={(e) => setF({ ...f, username: e.target.value.replace(/\s/g, '') })} className="font-mono" /></Kolom>
         </div>
       )}
+    </Jendela>
+  );
+}
+
+/* ---------------------------- Integrasi Auto POK ---------------------------- */
+type InfoAutoPok = { izin: 'baca' | 'unggah' | 'tetapkan'; namaKunci: string; satker: { kode: string; nama: string } | null; tahun: number; berlaku: { nama: string } | null; draf: { nama: string } | null };
+const LABEL_IZIN_POK = { baca: 'Baca saja', unggah: 'Baca + unggah draf', tetapkan: 'Baca + unggah + tetapkan' } as const;
+function JendelaAutoPok({ satker, tutup }: { satker: SatkerRingkas | null; tutup: () => void }) {
+  const [f, setF] = useState({ url: '', kunci: '' });
+  const [untuk, setUntuk] = useState<number | null>(null);
+  const [info, setInfo] = useState<InfoAutoPok | null>(null);
+  const { konfirmasi } = useUmpan();
+  if (satker && untuk !== satker.id) { setUntuk(satker.id); setF({ url: satker.pok?.url ?? '', kunci: '' }); setInfo(null); }
+  const selesai = () => { tutup(); setUntuk(null); };
+  const simpan = useAksi(() => api.put<{ info: InfoAutoPok }>(`/pemilik/satker/${satker!.id}/pok`, f), {
+    sukses: 'Sambungan Auto POK disimpan.', setelah: (r) => { setInfo(r.info); setF((x) => ({ ...x, kunci: '' })); },
+  });
+  const uji = useAksi(() => api.post<{ info: InfoAutoPok }>(`/pemilik/satker/${satker!.id}/pok/uji`), { sukses: 'Sambungan berjalan baik.', setelah: (r) => setInfo(r.info) });
+  const putus = useAksi(() => api.del(`/pemilik/satker/${satker!.id}/pok`), { sukses: 'Sambungan Auto POK diputus.', setelah: selesai });
+  const ada = !!satker?.pok;
+  return (
+    <Jendela buka={!!satker} tutup={selesai} judul="Sambungan Auto POK" sub={satker ? `${satker.kode} – ${satker.nama}` : ''}
+      kaki={<>
+        {ada && <Tombol varian="hantu" className="mr-auto text-rose-600 hover:bg-rose-50" ikon={<Unplug className="size-4" />}
+          onClick={async () => (await konfirmasi({ judul: 'Putuskan sambungan?', pesan: 'Kegiatan satker ini tetap menyimpan kode MAK-nya, tetapi angka POK tidak diperbarui lagi sampai disambungkan kembali.', tombol: 'Putuskan', bahaya: true })) && putus.mutate(undefined)}>Putuskan</Tombol>}
+        {ada && <Tombol varian="kedua" memuat={uji.isPending} onClick={() => uji.mutate(undefined)}>Uji</Tombol>}
+        <Tombol memuat={simpan.isPending} disabled={!f.url || (!ada && !f.kunci)} onClick={() => simpan.mutate(undefined)}>Uji & simpan</Tombol>
+      </>}>
+      <div className="space-y-4">
+        <p className="text-sm text-stone-500">Kode beban anggaran, volume, satuan, dan jumlah anggaran satker ini akan dibaca dari Auto POK berikut. Admin satker tidak perlu (dan tidak bisa) mengubah sambungan ini.</p>
+        <Kolom label="Alamat Auto POK" wajib petunjuk="Contoh: https://auto-pok-production.up.railway.app">
+          <Masukan value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} placeholder="https://…" className="font-mono" />
+        </Kolom>
+        <Kolom label="Kunci API" wajib={!ada} petunjuk={ada ? 'Kosongkan bila hanya mengganti alamat.' : 'Buat di Auto POK → Pengaturan → Integrasi aplikasi → Buat kunci API.'}>
+          <Masukan type="password" autoComplete="off" value={f.kunci} onChange={(e) => setF({ ...f, kunci: e.target.value.trim() })} placeholder="apok_…" className="font-mono" />
+        </Kolom>
+        {satker?.pok && !info && <p className="text-xs text-stone-400">Disimpan {new Date(satker.pok.disimpan).toLocaleString('id-ID')} oleh {satker.pok.oleh}.</p>}
+        {info && (
+          <div className="rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-900">
+            <b>Terhubung{info.satker ? ` · ${info.satker.kode} ${info.satker.nama}` : ''}</b>
+            <div className="mt-1 text-xs">POK berlaku {info.tahun}: <b>{info.berlaku?.nama ?? 'belum ada'}</b>{info.draf && <> · draf <b>{info.draf.nama}</b></>} · izin kunci: <b>{LABEL_IZIN_POK[info.izin]}</b> ({info.namaKunci})</div>
+          </div>
+        )}
+      </div>
     </Jendela>
   );
 }

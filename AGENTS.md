@@ -23,7 +23,7 @@ Multi-satker (lihat komentar atas `server/db.ts`):
   `/api/akun/*` dan `/api/ganti-sandi` ditolak untuk Master — akunnya dikelola dari konsol.
 
 Integrasi Auto POK (`server/routes/pok.ts`, `src/components/Pok.tsx`):
-- Sambungan per satker disimpan di `pengaturan.kunci = 'autopok'` (kunci API terenkripsi AES-GCM). Baris ini TIDAK ikut cadangan & tidak pernah dikirim ke browser.
+- Sambungan per satker diatur HANYA oleh Master (konsol → "Hubungkan Auto POK"), disimpan di `master.integrasi_pok` (kunci API terenkripsi AES-GCM). Tidak ikut cadangan & tidak pernah dikirim ke browser. Admin satker hanya melihat status, memilih MAK, mengunggah PDF POK, dan mengirim pemakaian.
 - Kegiatan menyimpan `pok_item` (kunci tetap rincian POK, sama di setiap revisi) + `pok_info` (salinan angka saat dipilih).
 - Setiap POST/PUT/DELETE di rute data menjadwalkan sinkron pemakaian honor ke Auto POK (`jadwalkanSinkron`, digabung 20 detik).
 

@@ -7,6 +7,9 @@
  * - PDF POK bisa diunggah dari Seemitra → diteruskan ke Auto POK (menjadi draf revisi, atau langsung ditetapkan bila diizinkan).
  * - Honor mitra per rincian per bulan dilaporkan balik ke Auto POK (tampil di menu RPD & Realisasi Auto POK).
  *
+ * Sambungan (alamat + kunci API) diatur HANYA oleh Master di konsol (tabel master.integrasi_pok, per satker);
+ * admin satker cukup memakai: memilih MAK, mengunggah PDF POK, dan mengirim pemakaian honor.
+ *
  * Keamanan: kunci API disimpan terenkripsi (AES-256-GCM, kunci turunan SESSION_SECRET), tidak pernah dikirim ke browser
  * dan tidak ikut file cadangan. Alamat wajib https (kecuali saat pengembangan lokal).
  */
@@ -36,15 +39,28 @@ function bukaSandi(s: string): string | null {
     return Buffer.concat([d.update(isi), d.final()]).toString('utf8');
   } catch { return null; }
 }
-/** Sambungan satker aktif; kunci === '' bila tidak bisa dibuka (mis. SESSION_SECRET diganti) */
-function ambilSambungan(): Sambungan | null {
-  const r = db.prepare("SELECT nilai FROM pengaturan WHERE kunci = 'autopok'").get() as { nilai: string } | undefined;
-  if (!r) return null;
-  try {
-    const j = JSON.parse(r.nilai) as { url: string; kunci: string; disimpan: string; oleh: string };
-    return { ...j, kunci: bukaSandi(j.kunci) ?? '' };
-  } catch { return null; }
+/** Sambungan sebuah satker (bawaan: satker aktif); kunci === '' bila tidak bisa dibuka (mis. SESSION_SECRET diganti) */
+export function ambilSambungan(satkerId = satkerAktif()?.id): Sambungan | null {
+  if (!satkerId) return null;
+  const r = master.prepare('SELECT url, kunci, disimpan, oleh FROM integrasi_pok WHERE satker_id = ?').get(satkerId) as Sambungan | undefined;
+  return r ? { ...r, kunci: bukaSandi(r.kunci) ?? '' } : null;
 }
+
+/* Sambungan lama (dulu diatur admin satker di database satker) dipindah ke master sekali saja */
+function pindahkanSambunganLama() {
+  for (const st of master.prepare('SELECT id, kode, nama, status FROM satker').all() as Satker[]) {
+    diSatker(st, () => {
+      const r = db.prepare("SELECT nilai FROM pengaturan WHERE kunci = 'autopok'").get() as { nilai: string } | undefined;
+      if (!r) return;
+      try {
+        const j = JSON.parse(r.nilai) as { url: string; kunci: string; disimpan: string; oleh: string };
+        master.prepare('INSERT OR IGNORE INTO integrasi_pok (satker_id, url, kunci, disimpan, oleh) VALUES (?, ?, ?, ?, ?)').run(st.id, j.url, j.kunci, j.disimpan, j.oleh);
+      } catch { /* abaikan baris rusak */ }
+      db.prepare("DELETE FROM pengaturan WHERE kunci = 'autopok'").run();
+    });
+  }
+}
+pindahkanSambunganLama();
 
 /* ---------- pemanggil Auto POK ---------- */
 const DEV = process.env.NODE_ENV !== 'production';
@@ -64,7 +80,7 @@ function rapikanUrl(masukan: string): string {
 class GagalAutoPok extends GagalError {}
 const MAKS_RESPON = 8 * 1024 * 1024;
 async function panggil<T>(s: { url: string; kunci: string }, jalur: string, opsi: { method?: string; body?: unknown; form?: FormData; batasMs?: number } = {}): Promise<T> {
-  if (!s.kunci) throw new GagalAutoPok('Kunci API Auto POK tidak bisa dibuka (kunci server berganti). Admin perlu menyimpan ulang sambungan di Pengaturan → Integrasi POK.', 409);
+  if (!s.kunci) throw new GagalAutoPok('Kunci API Auto POK tidak bisa dibuka (kunci server berganti). Master perlu menyimpan ulang sambungan satker ini di konsol Master.', 409);
   const kontrol = new AbortController();
   const t = setTimeout(() => kontrol.abort(), opsi.batasMs ?? 15_000);
   let res: Response;
@@ -103,7 +119,7 @@ type Info = { aplikasi: string; izin: 'baca' | 'unggah' | 'tetapkan'; namaKunci:
 const tembolok = new Map<string, { sampai: number; isi: unknown }>();
 const UMUR_TEMBOLOK = 60_000;
 const kunciTembolok = (jenis: string, tahun?: number) => `${satkerAktif()!.id}:${jenis}:${tahun ?? ''}`;
-const bersihkanTembolok = () => { const awal = `${satkerAktif()!.id}:`; for (const k of tembolok.keys()) if (k.startsWith(awal)) tembolok.delete(k); };
+export const bersihkanTembolok = (satkerId = satkerAktif()!.id) => { const awal = `${satkerId}:`; for (const k of tembolok.keys()) if (k.startsWith(awal)) tembolok.delete(k); };
 async function denganTembolok<T>(k: string, ambil: () => Promise<T>): Promise<T> {
   const t = tembolok.get(k);
   if (t && t.sampai > Date.now()) return t.isi as T;
@@ -114,7 +130,7 @@ async function denganTembolok<T>(k: string, ambil: () => Promise<T>): Promise<T>
 }
 const wajibSambungan = () => {
   const s = ambilSambungan();
-  if (!s) throw new GagalError('Seemitra belum terhubung ke Auto POK. Admin dapat menghubungkannya di Pengaturan → Integrasi POK.', 409);
+  if (!s) throw new GagalError('Satker ini belum terhubung ke Auto POK. Sambungan diatur oleh akun Master di konsol Master.', 409);
   return s;
 };
 const tahunDari = (v: string | undefined) => { const n = Number(v); return Number.isInteger(n) && n >= 2000 && n <= 2100 ? n : undefined; };
@@ -163,7 +179,7 @@ export async function sinkronPemakaian(): Promise<{ tahun: number; baris: number
 const antrean = new Map<number, NodeJS.Timeout>();
 export function jadwalkanSinkron() {
   const st = satkerAktif();
-  if (!st || !db.prepare("SELECT 1 FROM pengaturan WHERE kunci = 'autopok'").get()) return;
+  if (!st || !master.prepare('SELECT 1 FROM integrasi_pok WHERE satker_id = ?').get(st.id)) return;
   clearTimeout(antrean.get(st.id));
   antrean.set(st.id, setTimeout(() => {
     antrean.delete(st.id);
@@ -186,32 +202,41 @@ pok.get('/pok/status', async (c) => {
   }
 });
 
-/** Simpan / ganti sambungan — diuji dulu sebelum disimpan */
-pok.put('/pok/sambungan', wajibAdmin, async (c) => {
-  const b = await c.req.json().catch(() => ({}));
-  const url = rapikanUrl(String(b.url ?? '').slice(0, 300));
-  const lama = ambilSambungan();
+/** Uji lalu simpan sambungan satker (dipanggil dari konsol Master) */
+export async function simpanSambungan(st: Satker, masukan: { url: unknown; kunci: unknown }, oleh: string) {
+  const url = rapikanUrl(String(masukan.url ?? '').slice(0, 300));
+  const lama = ambilSambungan(st.id);
   // kunci boleh dikosongkan saat hanya mengganti alamat (pakai kunci lama)
-  const kunciBaru = String(b.kunci ?? '').trim();
-  const kunci = kunciBaru || lama?.kunci || '';
+  const kunci = String(masukan.kunci ?? '').trim() || lama?.kunci || '';
   if (!POLA_KUNCI.test(kunci)) throw new GagalError('Kunci API tidak valid. Salin dari Auto POK → Pengaturan → Integrasi aplikasi (diawali "apok_").');
   const info = await panggil<Info>({ url, kunci }, '/info');
   if (info?.aplikasi !== 'auto-pok') throw new GagalError('Alamat ini bukan aplikasi Auto POK.');
-  const p = c.get('pengguna');
-  db.prepare("INSERT INTO pengaturan VALUES ('autopok', ?) ON CONFLICT(kunci) DO UPDATE SET nilai = excluded.nilai")
-    .run(JSON.stringify({ url, kunci: sandikan(kunci), disimpan: new Date().toISOString(), oleh: p.nama }));
-  bersihkanTembolok();
-  catat(p.nama, 'Hubungkan Auto POK', `${url} (izin: ${info.izin}${info.satker ? `, satker ${info.satker.kode}` : ''})`);
-  jadwalkanSinkron();
-  return c.json({ ok: true, info });
-});
-
-pok.delete('/pok/sambungan', wajibAdmin, (c) => {
-  db.prepare("DELETE FROM pengaturan WHERE kunci IN ('autopok', 'autopok_sinkron')").run();
-  bersihkanTembolok();
-  catat(c.get('pengguna').nama, 'Putuskan sambungan Auto POK');
-  return c.json({ ok: true });
-});
+  master.prepare(`INSERT INTO integrasi_pok (satker_id, url, kunci, disimpan, oleh) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(satker_id) DO UPDATE SET url = excluded.url, kunci = excluded.kunci, disimpan = excluded.disimpan, oleh = excluded.oleh`)
+    .run(st.id, url, sandikan(kunci), new Date().toISOString(), oleh);
+  bersihkanTembolok(st.id);
+  diSatker(st, () => { catat(oleh, 'Hubungkan Auto POK', `${url} (izin: ${info.izin}${info.satker ? `, satker POK ${info.satker.kode}` : ''})`); jadwalkanSinkron(); });
+  return info;
+}
+export function hapusSambungan(st: Satker, oleh: string) {
+  master.prepare('DELETE FROM integrasi_pok WHERE satker_id = ?').run(st.id);
+  bersihkanTembolok(st.id);
+  diSatker(st, () => { db.prepare("DELETE FROM pengaturan WHERE kunci = 'autopok_sinkron'").run(); catat(oleh, 'Putuskan sambungan Auto POK'); });
+}
+/** Status singkat untuk konsol Master (tanpa memanggil Auto POK) */
+export function daftarSambungan() {
+  const m = new Map<number, { url: string; disimpan: string; oleh: string; kunciTerbaca: boolean }>();
+  for (const r of master.prepare('SELECT satker_id, url, kunci, disimpan, oleh FROM integrasi_pok').all() as { satker_id: number; url: string; kunci: string; disimpan: string; oleh: string }[]) {
+    m.set(r.satker_id, { url: r.url, disimpan: r.disimpan, oleh: r.oleh, kunciTerbaca: bukaSandi(r.kunci) !== null });
+  }
+  return m;
+}
+/** Uji sambungan satker sekarang (konsol Master) */
+export async function ujiSambungan(st: Satker) {
+  const s = ambilSambungan(st.id);
+  if (!s) throw new GagalError('Satker ini belum terhubung ke Auto POK.');
+  return panggil<Info>(s, '/info');
+}
 
 /** Rincian POK berlaku + pemakaian honor di satker ini per rincian */
 const batasAnggaran = batasiPengguna('rincian POK', 60, 60e3, 'Terlalu sering memuat rincian POK.');

@@ -85,6 +85,15 @@ const MIGRASI_MASTER: string[] = [
     pemilik TEXT, aksi TEXT NOT NULL, detail TEXT
   );
   `,
+  /* 2 — sambungan Auto POK per satker, diatur HANYA oleh Master (kunci API terenkripsi) */ `
+  CREATE TABLE integrasi_pok (
+    satker_id INTEGER PRIMARY KEY REFERENCES satker(id),
+    url TEXT NOT NULL,
+    kunci TEXT NOT NULL,
+    disimpan TEXT NOT NULL,
+    oleh TEXT
+  );
+  `,
 ];
 
 function jalankanMigrasi(d: DatabaseSync, daftar: string[], label: string) {
