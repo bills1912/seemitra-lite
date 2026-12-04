@@ -18,7 +18,7 @@
  */
 import { Hono, type Context } from 'hono';
 import crypto from 'node:crypto';
-import { db, master, catat, diSatker, cariSatker, cariSatkerId, usernameTerpakai, POLA_KODE_SATKER, type Satker } from '../db.ts';
+import { db, master, catat, diSatker, cariSatker, cariSatkerId, usernameTerpakai, lepasUsername, POLA_KODE_SATKER, type Satker } from '../db.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buatSesi, cabutSemuaSesi, cabutSesi, cabutSesiSatker, hashSandi, MASA_SESI_JAM, BATAS_DIAM_JAM } from '../auth.ts';
@@ -122,7 +122,7 @@ apiMaster.get('/master/info', (c) => {
     kolomSatker: { kode: 'Kode satker (4 angka BPS, mis. 1220)' },
     caraBuatPengguna: 'undangan',
     multiSatker: true,
-    fitur: ['statistik', 'riwayat', 'log-masuk', 'sesi', 'integrasi-pok', 'sso-pengguna'],
+    fitur: ['statistik', 'riwayat', 'log-masuk', 'sesi', 'integrasi-pok', 'sso-pengguna', 'hapus-pengguna'],
   });
 });
 
@@ -238,6 +238,28 @@ apiMaster.patch('/master/pengguna/:id', async (c) => {
   });
   catatPemilik('Ubah pengguna (Master Admin)', `${st.kode} – ${hasil.username}`);
   return c.json({ ok: true, passwordSementara: sandiBaru });
+});
+
+/** Hapus akun permanen dari satker. Data kerja (kegiatan, penugasan, riwayat) tetap ada;
+ *  username dilepas sehingga bisa dipakai lagi. Master Admin wajib mengirim username sebagai konfirmasi. */
+apiMaster.post('/master/pengguna/:id/hapus', (c) => {
+  const b = isi(c);
+  const st = cariSatkerId(Number(b.satkerId));
+  if (!st) throw new GagalError('Sertakan satkerId pengguna.', 400);
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id) || id <= 0) throw new GagalError('ID tidak valid.');
+  const u = diSatker(st, () => {
+    const u = db.prepare('SELECT id, username, nama FROM pengguna WHERE id = ?').get(id) as { id: number; username: string; nama: string } | undefined;
+    if (!u) throw new GagalError('Pengguna tidak ditemukan.', 404);
+    if (String(b.konfirmasi ?? '').trim().toLowerCase() !== u.username.toLowerCase()) throw new GagalError('Konfirmasi username tidak cocok.');
+    cabutSemuaSesi(id);
+    db.prepare('DELETE FROM pengguna WHERE id = ?').run(id);
+    lepasUsername(u.username);
+    catat(AKTOR, 'Hapus pengguna', u.username);
+    return u;
+  });
+  catatPemilik('Hapus pengguna (Master Admin)', `${st.kode} – ${u.username}`);
+  return c.json({ ok: true });
 });
 
 /* ---------- Riwayat ---------- */

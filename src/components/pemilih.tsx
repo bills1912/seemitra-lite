@@ -25,7 +25,7 @@ function usePosisi(buka: boolean, jangkar: RefObject<HTMLElement | null>, lebar?
       const el = jangkar.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      const w = Math.max(r.width, lebar ?? 0);
+      const w = Math.min(Math.max(r.width, lebar ?? 0), window.innerWidth - 16);
       const ruangBawah = window.innerHeight - r.bottom;
       const keAtas = ruangBawah < tinggiPerkiraan && r.top > ruangBawah;
       const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
