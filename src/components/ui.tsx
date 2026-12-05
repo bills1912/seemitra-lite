@@ -248,7 +248,7 @@ export function Jendela({ buka, tutup, judul, sub, children, kaki, lebar = 'max-
   return createPortal(
     <AnimatePresence>
       {buka && (
-        <motion.div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+        <motion.div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }}>
           <motion.div className="absolute inset-0 bg-stone-900/30 backdrop-blur-[2px]" onClick={tutup} />
           <motion.div
             role="dialog"
@@ -280,7 +280,7 @@ export function Laci({ buka, tutup, children, lebar = 'max-w-xl' }: { buka: bool
   return createPortal(
     <AnimatePresence>
       {buka && (
-        <motion.div className="fixed inset-0 z-40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+        <motion.div className="fixed inset-0 z-40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }}>
           <div className="absolute inset-0 bg-stone-900/25 backdrop-blur-[2px]" onClick={tutup} />
           <motion.aside
             initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 320, damping: 34 }}
@@ -304,12 +304,9 @@ function useEsc(aktif: boolean, fn: () => void) {
     if (!aktif) return;
     const h = (e: KeyboardEvent) => e.key === 'Escape' && ref.current();
     window.addEventListener('keydown', h);
-    const lama = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', h);
-      document.body.style.overflow = lama;
-    };
+    // Kunci gulir sepenuhnya diurus useKunciGulir di atas. Jangan mengubah body.style.overflow di sini:
+    // dua pengunci yang saling memulihkan nilai lama membuat halaman tetap tak bisa digulir setelah jendela ditutup.
+    return () => window.removeEventListener('keydown', h);
   }, [aktif]);
 }
 

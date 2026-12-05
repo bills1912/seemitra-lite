@@ -83,3 +83,7 @@ input[type='number']::-webkit-inner-spin-button { opacity: 0.4; }
 }
 .tetes { animation: tetes-jatuh 9s ease-in infinite; }
 @media (prefers-reduced-motion: reduce) { .ombak, .riak, .tetes { animation: none; } .riak, .tetes { display: none; } }
+
+/* Wadah yang digulir menyamping (tabel, tab, kode) tidak boleh ikut "menangkap" gulir vertikal.
+   Tanpa ini, selisih 1px tinggi isi membuat roda mouse/geser jari di atas tabel tidak menggulir halaman. */
+.overflow-x-auto { overflow-y: hidden; }

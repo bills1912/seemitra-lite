@@ -61,7 +61,7 @@ export function PenyediaUmpan({ children }: { children: ReactNode }) {
 
       <AnimatePresence>
         {dialog && (
-          <motion.div className="fixed inset-0 z-[70] grid place-items-center p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+          <motion.div className="fixed inset-0 z-[70] grid place-items-center p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }}>
             <div className="absolute inset-0 bg-stone-900/30 backdrop-blur-[2px]" onClick={() => jawab(false)} />
             <motion.div role="alertdialog" aria-modal="true" tabIndex={-1} ref={(el) => el?.focus({ preventScroll: true })} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); jawab(false); } }} initial={{ scale: 0.9, y: 10 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, opacity: 0 }} transition={pegas}
               className="scroll-tipis relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-6 shadow-melayang outline-none">
