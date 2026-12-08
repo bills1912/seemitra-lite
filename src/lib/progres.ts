@@ -24,6 +24,9 @@ export type Administrasi = { petugas: number; spk: number; bast: number };
 export type KegiatanProgres = {
   id: number; nama: string; singkatan: string | null; jenis: string; tanggal_mulai: string; tanggal_selesai: string; bulan_honor: string; mak: string | null;
   ro: string | null;
+  /** asal RO: dipilih manual, dari kode MAK, atau belum ada */
+  roSumber: 'manual' | 'mak' | null;
+  saranRo: { kode: string; alasan: string } | null;
   progres: (Ringkasan & { id: number; waktu: string; sumber: 'manual' | 'fasih' }) | null;
   administrasi: Administrasi;
   fasih: { survei: string; otomatis: number; terakhir: string | null; pesan: string | null } | null;

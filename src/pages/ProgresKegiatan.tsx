@@ -88,7 +88,7 @@ export function ProgresKegiatan() {
 
           <div className="mb-4 overflow-x-auto">
             <Segmen id="tab-progres-kegiatan" nilai={tab} ubah={setTab} opsi={[
-              { nilai: 'ringkasan', label: 'Status' }, { nilai: 'wilayah', label: 'Per wilayah' }, { nilai: 'petugas', label: 'Per petugas' },
+              { nilai: 'ringkasan', label: 'Status' }, { nilai: 'petugas', label: 'Per petugas' }, { nilai: 'wilayah', label: 'Per wilayah' },
               { nilai: 'administrasi', label: 'Administrasi' }, { nilai: 'riwayat', label: 'Riwayat' }]} />
           </div>
 

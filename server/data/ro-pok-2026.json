@@ -1,0 +1,425 @@
+{
+ "sumber": "POK BPS Kab. Padang Lawas Utara TA 2026 (dipakai sebagai acuan RO untuk semua satker)",
+ "tahun": 2026,
+ "ro": [
+  {
+   "kode": "2896.BMA.004",
+   "uraian": "PUBLIKASI/LAPORAN ANALISIS STATISTIK DAN NERACA SATELIT",
+   "kegiatan": "2896 Analisis Statistik, Tata Kelola Data Statistik Pembangunan, dan Neraca Satelit",
+   "kro": "2896.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "neraca satelit",
+    "analisis statistik"
+   ],
+   "teks": ""
+  },
+  {
+   "kode": "2897.BMA.004",
+   "uraian": "LAYANAN STATISTIK TERPADU",
+   "kegiatan": "2897 Diseminasi, Pemberdayaan, dan Evaluasi Penyelenggaraan Statistik",
+   "kro": "2897.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "pelayanan statistik terpadu",
+    "pst",
+    "layanan statistik"
+   ],
+   "teks": "Translok Peserta FGD Reviu dan Evaluasi Pelayanan Publik"
+  },
+  {
+   "kode": "2897.QDB.003",
+   "uraian": "PEMBINAAN STATISTIK SEKTORAL",
+   "kegiatan": "2897 Diseminasi, Pemberdayaan, dan Evaluasi Penyelenggaraan Statistik",
+   "kro": "2897.QDB Fasilitasi dan Pembinaan Lembaga[Base Line]",
+   "alias": [
+    "statistik sektoral",
+    "pembinaan statistik",
+    "epss",
+    "romantik"
+   ],
+   "teks": ""
+  },
+  {
+   "kode": "2898.BMA.007",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK NERACA PENGELUARAN",
+   "kegiatan": "2898 Penyediaan dan Pengembangan Statistik Neraca Pengeluaran",
+   "kro": "2898.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "sklnp",
+    "sksppi",
+    "neraca pengeluaran",
+    "lnprt"
+   ],
+   "teks": "honor petugas pendataan lapangan SKLNP Triwulanan (kabkot) | honor petugas pendataan lapangan sksppi di kab/kota | transport lokal petugas pemeriksaan lapangan sksppi di kab/kota | konsumsi pelatihan petugas pencacahan SKLNPT dan SKSPPI | honor pengajar pelatihan petugas pencacahan SKLNPT dan SKSPPI | transport lokal pelatihan petugas pencacahan SKLNPT dan SKSPPI | transport lokal OPD pelatihan petugas pencacahan SKLNPT dan SKSPPI | paket data petugas pencacahan sksppi di kab/kota | paket data petugas pendataan SKLNP Triwulanan di kab/kota"
+  },
+  {
+   "kode": "2899.BMA.006",
+   "uraian": "PUBLIKASI/LAPORAN NERACA PRODUKSI",
+   "kegiatan": "2899 Penyediaan dan Pengembangan Statistik Neraca Produksi",
+   "kro": "2899.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "sknp",
+    "sktnp",
+    "neraca produksi"
+   ],
+   "teks": "Honor petugas lapangan SKTNP Jasa 2026 | honor petugas pendataan lapangan survei khusus neraca produksi (SKNP) | honor petugas pengolahan dokumen SKNP | Honor petugas pengolahan survei SKTNP Jasa | transport lokal pendataan neraca produksi | perlengkapan pelatihan petugas survei-survei di neraca produksi | konsumsi pelatihan petugas survei neraca produksi | honor pengajar petugas | Penggandaan Kuesioner dan Buku Pedoman pelatihan petugas SKNP | honor narasumber pejabat eselon III/yang disetarakan di provinsi | transport lokal petugas pelatihan survei neraca produksi | transport lokal opd pelatihan survei neraca produksi | Paket data pendataan SKNP"
+  },
+  {
+   "kode": "2900.BMA.005",
+   "uraian": "Dokumen/Laporan Pengembangan Metodologi Statistik dan Sains Data",
+   "kegiatan": "2900 Pengembangan Metodologi Statistik dan Sains Data",
+   "kro": "2900.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "metodologi",
+    "sains data"
+   ],
+   "teks": ""
+  },
+  {
+   "kode": "2901.CAN.004",
+   "uraian": "Pengembangan Infrastruktur dan Layanan Teknologi Informasi dan Komunikasi",
+   "kegiatan": "2901 Pengembangan Sistem Informasi Statistik",
+   "kro": "2901.CAN Sarana Bidang Teknologi Informasi dan Komunikasi[Base Line]",
+   "alias": [
+    "teknologi informasi"
+   ],
+   "teks": "Pengadaan software pendukung perwajahan publikasi BPS Kabupaten/Kota"
+  },
+  {
+   "kode": "2902.BMA.004",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK DISTRIBUSI",
+   "kegiatan": "2902 Penyediaan dan Pengembangan Statistik Distribusi",
+   "kro": "2902.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "pola distribusi",
+    "pola usaha non pertanian",
+    "pergudangan",
+    "kurir",
+    "angkutan udara",
+    "statistik distribusi",
+    "vdtp",
+    "shpb"
+   ],
+   "teks": "Honor petugas pendataan lapangan Survei Jasa Penunjang Angkutan (Pergudangan dan Kurir) | Honor petugas pendataan lapangan Survei Pola Usaha Non Pertanian (triwulan 1,2,3 tahun 2026) | Transport lokal petugas pemeriksaan lapangan dokumen udara iii/1 | Transport lokal petugas pemeriksaan lapangan dokumen pj ii/5 | Transport lokal petugas Pendataan lapangan dokumen udara III.1 | Transport lokal petugas pemeriksaan Survei Pola Usaha Non Pertanian | pengawasan Survei Pola Usaha Non Pertanian | Biaya paket data pengumpulan data Survei Jasa Penunjang Angkutan (Pergudangan dan Kurir) | Biaya Pulsa pendataan lapangan Survei Pola Usaha Non Pertanian (triwulan 1,2,3 tahun 2026) | Biaya Pulsa Pelatihan Petugas Survei Pola Usaha Non Pertanian (online) | Konsumsi Pertemuan Petugas Survei Pola Usaha Non Pertanian"
+  },
+  {
+   "kode": "2902.BMA.006",
+   "uraian": "PUBLIKASI/LAPORAN SENSUS EKONOMI",
+   "kegiatan": "2902 Penyediaan dan Pengembangan Statistik Distribusi",
+   "kro": "2902.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "se2026",
+    "se 2026",
+    "sensus ekonomi",
+    "prelist sbr",
+    "wilkerstat",
+    "pendataan lengkap",
+    "sbr"
+   ],
+   "teks": "Perlengkapan Rapat Koordinasi Daerah | Honor petugas lapangan sensus | Perjalanan Rakornas Penyampaian RK BPS TA 2026 | Perjalanan Rapim Sosialisasi sensus ekonomi 2026 bersama komisi X DPR RI | Perjalanan Rapim penguatan strategi lapangan sensus ekonomi 2026 dan kegiatan statistik lainnya | Task force pendataan lengkap dan CAWI BPS Kab/Kota | Pengadaan Bahan Sosialisasi Sensus Ekonomi 2026 | Konsumsi Kegiatan Pencanangan SE2026 | Pengadaan Bahan Sosialisasi Pencanangan SE2026 | Penayangan ILM di media cetak, online, sosial, elektronik kab/kota | konsumsi pelatihan petugas pengolahan peta (2 snack 1 makan) | Honor pengajar pelatihan petugas pengolahan peta | pengadaan computer supplies kab/kota | perjalanan petugas pelatihan pengolahan | PENDATAAN LENGKAP | Pengadaan Bahan Pelatihan Petugas Sensus Ekonomi 2026 | Konsumsi Rapat Evaluasi SE 2026 | Honor tim pelaksana kegiatan di Kabupaten/Kota penanggung jawab | Honor tim pelaksana kegiatan di Kabupaten/Kota ketua | Honor tim pelaksana kegiatan di Kabupaten/Kota wakil | Honor tim pelaksana kegiatan di Kabupaten/Kota anggota | Perjalanan Pengawasan bps kab/kota ke kecamatan (Transport Kabupaten ke Kecamatan ) | Transport Daerah Sulit | Transport OPD Pelatihan Petugas Sensus Ekonomi 2026 | Transport Rapat Evaluasi SE 2026 | pengadaan perlengkapan promosi produk statistik SE2026 (kab/kot) | SENSUS EKONOMI 2026 | Honor pemeriksa lapangan sensus (PML) | Honor pengajar pelatihan petugas pendataan"
+  },
+  {
+   "kode": "2902.CAN.004",
+   "uraian": "Pengembangan Infrastruktur dan Layanan Teknologi Informasi dan Komunikasi",
+   "kegiatan": "2902 Penyediaan dan Pengembangan Statistik Distribusi",
+   "kro": "2902.CAN Sarana Bidang Teknologi Informasi dan Komunikasi[Base Line]",
+   "alias": [],
+   "teks": "Pengadaan laptop"
+  },
+  {
+   "kode": "2903.BMA.007",
+   "uraian": "Publikasi/Laporan Survei Pola Konsumsi Rumah Tangga",
+   "kegiatan": "2903 Penyediaan dan Pengembangan Statistik Harga",
+   "kro": "2903.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "spkrt",
+    "vpkrt",
+    "pola konsumsi rumah tangga",
+    "survei pola konsumsi"
+   ],
+   "teks": "Perlengkapan pelatihan petugas pendataan lapangan | Honor Pengajar Pelatihan Petugas | Pengadaan computer supplies kabupaten/kota | Pengadaan computer supplies | Pengadaan timbangan dalam rangka kegiatan lapangan | Pengadaan papan alas tulis dalam rangka kegiatan lapangan | Pencetakan kuesioner VPKRT27-BL kabupaten/kota | Pencetakan kuesioner VPKRT27-BLp kabupaten/kota | Pencetakan kuesioner VPKRT27-HR kabupaten/kota | Pencetakan kuesioner VPKRT27-HRp kabupaten/kota | Pencetakan kuesioner VPKRT27-LK kabupaten/kota | Pencetakan kuesioner VPKRT27-S kabupaten/kota | Pencetakan kuesioner VPKRT27-KK kabupaten/kota | Pengadaan alat tulis dalam rangka kegiatan lapangan | Pengadaan alat tulis untuk responden | Transport lokal SPKRT | Pelatihan petugas pendataan lapangan | Transport pelatihan petugas pendataan lapangan | Pengawasan dari kab/kota ke kecamatan | Perlengkapan pelatihan petugas pengolahan | Konsumsi pelatihan petugas pengolahan | Honor pengajar pelatihan petugas pengolahan | Transport pelatihan petugas pengolahan"
+  },
+  {
+   "kode": "2903.BMA.009",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK HARGA",
+   "kegiatan": "2903 Penyediaan dan Pengembangan Statistik Harga",
+   "kro": "2903.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "statistik harga",
+    "harga konsumen",
+    "harga produsen",
+    "hkd",
+    "hd",
+    "hpb",
+    "hpt",
+    "hpj",
+    "shk",
+    "shkk",
+    "kemahalan konstruksi",
+    "harga perdagangan besar"
+   ],
+   "teks": "Honor petugas pendataan lapangan Survei Harga Kemahalan Konstruksi | Honor petugas pendataan lapangan Survei Harga Konsumen Perdesaan (HKD) | Honor petugas pendataan lapangan Survei Harga Perdagangan Besar | Honor petugas pendataan lapangan Survei Harga Perdagangan Besar Mingguan | Honor petugas pendataan lapangan Survei Harga Produsen Identifikasi Komoditas Utama | Honor petugas pendataan lapangan Survei Harga Produsen Perdesaan (HD) | Honor petugas pendataan lapangan Survei Harga Produsen Sektor Industri Pengolahan, Pertambangan, dan Penggalian (HP) | Honor petugas pendataan lapangan Survei Harga Produsen Sektor Jasa (HPJ) | Honor petugas pendataan lapangan Survei Harga Produsen Sektor Pertanian (HPT) | Honor petugas pengolahan Survei Harga Produsen Perdesaan (HD) | Honor petugas pengolahan Survei Harga Kemahalan Konstruksi | Honor petugas pengolahan Survei Harga Konsumen Perdesaan (HKD) | Honor petugas pengolahan Survei Harga Perdagangan Besar | Honor petugas pengolahan Survei Harga Perdagangan Besar Mingguan | Honor petugas pengolahan Survei Harga Produsen Identifikasi Komoditas Utama | Honor petugas pengolahan Survei Harga Produsen Sektor Industri Pengolahan dan Sektor Pertambangan dan Penggalian (HP) | Honor petugas pengolahan Survei Harga Produsen Sektor Jasa Gas (HPJ) | Honor petugas pengolahan Survei Harga Produsen Sektor Pertanian (HPT) | Transport lokal petugas pemeriksaan lapangan Survei Harga Konsumen Perdesaan (HKD) | Transport lokal petugas pemeriksaan lapangan Survei Harga Produsen Perdesaan (HD) | Transport lokal petugas pemeriksaan lapangan Survei Harga Produsen Sektor Industri Pengolahan dan Sektor Pertambangan dan Penggali | Transport lokal petugas pemeriksaan lapangan Survei Harga Produsen Sektor Jasa Gas (HPJ) | Transport lokal petugas pemeriksaan lapangan Survei Harga Produsen Sektor Pertanian (HPT) | Transport lokal petugas pemeriksaan Survei Harga Kemahalan Konstruksi | Transport lokal petugas pemeriksaan Survei Harga Perdagangan Besar | Transport lokal petugas pemeriksaan Survei Harga Perdagangan Besar Mingguan | Konsumsi pelatihan petugas Survei Harga Perdagangan Besar | Konsumsi pelatihan survei harga kemahalan konstruksi | Honor pengajar pelatihan petugas survei harga kemahalan konstruksi | Honor pengajar pelatihan petugas Survei Harga Perdagangan Besar | Pencetakan Kuesioner Survei Harga Produsen 2027 | penggandaan daftar isian survei harga perdesaan | Transport Lokal pelatihan survei harga kemahalan konstruksi | Transport pelatihan petugas Survei Harga Perdagangan Besar | paket data Survei Harga Perdagangan Besar | Pengawasan lapangan Survei Harga Produsen dari kabupaten/kota ke kecamatan"
+  },
+  {
+   "kode": "2903.BMA.008",
+   "uraian": "Publikasi/Laporan Survei Penyempurnaan Diagram Timbang Nilai Tukar Petani",
+   "kegiatan": "2903 Penyediaan dan Pengembangan Statistik Harga",
+   "kro": "2903.BMA Data dan Informasi Publik[Penambahan alokasi dari SABA 999.08 ke 9A]",
+   "alias": [
+    "spdt",
+    "ntp",
+    "nilai tukar petani",
+    "diagram timbang"
+   ],
+   "teks": "Honor petugas pendataan lapangan SPDT NTP | Honor petugas pengolahan SPDT NTP (2 semester) | Transport lokal petugas pemeriksaan lapangan SPDT NTP | Perlengkapan Pelatihan Petugas SPDT NTP 2026 | Honor Pengajar Pelatihan Petugas SPDT NTP 2026 | Pencetakan Buku Pedoman SPDT NTP 2026 | Pencetakan Kuesioner SPDT NTP 2026 | Paket Meeting Pelatihan Petugas SPDT NTP 2026 | Perjalanan Pelatihan Petugas SPDT NTP 2026 | Transport daerah sulit"
+  },
+  {
+   "kode": "2904.BMA.006",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK INDUSTRI",
+   "kegiatan": "2904 Penyediaan dan Pengembangan Statistik Industri",
+   "kro": "2904.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "imk",
+    "ibs",
+    "industri",
+    "dpa",
+    "direktori perusahaan",
+    "perusahaan konstruksi",
+    "konstruksi triwulanan"
+   ],
+   "teks": "honor petugas pendataan lapangan listing survei imk tahunan | honor petugas pendataan lapangan listing survei imk triwulanan | honor petugas pendataan lapangan pemutakhiran direktori perusahaan awal (dpa) | honor petugas pendataan lapangan survei imk tahunan | honor petugas pendataan lapangan survei imk triwulanan | honor petugas pendataan lapangan survei imk triwulanan (vimk25 triwulan 4) | honor petugas pendataan lapangan survei industri besar dan sedang (ibs) triwulanan | honor petugas pendataan lapangan survei perusahaan konstruksi triwulanan | honor petugas pengolahan survei imk tahunan | honor petugas pengolahan survei industri besar dan sedang (ibs) triwulanan | transport lokal petugas pemeriksaan lapangan listing survei imk tahunan | transport lokal petugas pemeriksaan lapangan listing survei imk triwulanan | transport lokal petugas pemeriksaan lapangan survei imk tahunan | transport lokal petugas pemeriksaan lapangan survei imk triwulanan | transport lokal petugas pemeriksaan lapangan survei industri besar dan sedang (ibs) triwulanan | perjalanan petugas pemeriksaan lapangan survei industri besar dan sedang (ibs) triwulan 4 2025 | perjalanan petugas pendataan lapangan survei industri besar dan sedang (ibs) triwulan 4 2025 | konsumsi pelatihan petugas survei statistik pertambangan dan energi (1x makan 2x snack) | honor pengajar pelatihan petugas survei statistik pertambangan dan energi | pencetakan buku pedoman pencacah vimk26 tahunan | pencetakan kartu kendali survei ibs | pencetakan kuesioner pencacahan vimk26 tahunan (vimk26-s2) | transport lokal pelatihan petugas survei statistik pertambangan dan energi | transport lokal opd pelatihan petugas survei statistik pertambangan dan energi | biaya paket data listing survei imk tahunan | biaya paket data pendataan lapangan listing survei imk triwulanan | biaya paket data pendataan lapangan survei imk triwulanan | biaya paket data pendataan lapangan survei imk triwulanan (vimk25 triwulan 4)"
+  },
+  {
+   "kode": "2905.BMA.004",
+   "uraian": "PUBLIKASI/LAPORAN SURVEI ANGKATAN KERJA NASIONAL",
+   "kegiatan": "2905 Penyediaan dan Pengembangan Statistik Kependudukan dan Ketenagakerjaan",
+   "kro": "2905.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "sakernas",
+    "angkatan kerja",
+    "ketenagakerjaan"
+   ],
+   "teks": "honor petugas pendataan lapangan (Survei Angkatan Kerja Nasional februari) | honor petugas pendataan lapangan updating listing BS (Survei Angkatan Kerja Nasional februari) | honor petugas pendataan lapangan (Survei Angkatan Kerja Nasional agustus) | honor petugas pendataan lapangan updating listing BS (Survei Angkatan Kerja Nasional agustus) | honor petugas pemeriksaan lapangan (Survei Angkatan Kerja Nasional agustus non organik) | honor petugas pemeriksaan lapangan updating listing BS (Survei Angkatan Kerja Nasional agustus non organik) | transport lokal petugas pemeriksaan lapangan (Survei Angkatan Kerja Nasional agustus) | transport lokal petugas pemeriksaan lapangan (Survei Angkatan Kerja Nasional februari ) | transport lokal petugas pemeriksaan lapangan updating listing (Survei Angkatan Kerja Nasional agustus) | transport lokal petugas pemeriksaan lapangan updating listing (Survei Angkatan Kerja Nasional februari ) | paket data pelatihan petugas agustus | paket data pelatihan petugas februari | perlengkapan petugas Survei Angkatan Kerja Nasional agustus | perlengkapan petugas Survei Angkatan Kerja Nasional februari | konsumsi pelatihan petugas Survei Angkatan Kerja Nasional februari | spanduk pelatihan petugas Survei Angkatan Kerja Nasional februari | spanduk pelatihan petugas Survei Angkatan Kerja Nasional agustus | honor pengajar pelatihan petugas Survei Angkatan Kerja Nasional agustus | honor pengajar pelatihan petugas Survei Angkatan Kerja Nasional februari | pencetakan dokumen pelatihan petugas Survei Angkatan Kerja Nasional agustus | pencetakan dokumen pelatihan petugas Survei Angkatan Kerja Nasional februari | pengadaan computer supllies kabupaten/kota | transport perjalanan pelatihan petugas Survei Angkatan Kerja Nasional februari | transport perjalanan peserta OPD pelatihan petugas Survei Angkatan Kerja Nasional februari | pelatihan petugas Survei Angkatan Kerja Nasional agustus | perjalanan pelatihan petugas Survei Angkatan Kerja Nasional agustus | paket data pengumpulan data Survei Angkatan Kerja Nasional agustus | paket data pengumpulan data Survei Angkatan Kerja Nasional februari | Transport Daerah Sulit sakernas agustus | Sakernas MEI | honor petugas pemeriksaan lapangan | honor petugas pemeriksaan updating SLS | honor petugas pendataan lapangan | honor petugas pendataan lapangan updating SLS | transport lokal petugas pemeriksaan lapangan | transport lokal petugas pemeriksaan lapangan updating SLS | Sakernas November | transport lokal petugas pendataan lapangan | Konsumsi briefing petugas | Pencetakan dokumen untuk petugas | Transport briefing petugas | Biaya paket data dan komunikasi pendataan lapangan sakernas mei | Biaya paket data dan komunikasi pendataan lapangan sakernas November"
+  },
+  {
+   "kode": "2906.BMA.005",
+   "uraian": "PUBLIKASI/LAPORAN DATA TUNGGAL SOSIAL DAN EKONOMI NASIONAL",
+   "kegiatan": "2906 Penyediaan dan Pengembangan Statistik Kesejahteraan Rakyat",
+   "kro": "2906.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "dtsen",
+    "data tunggal",
+    "regsosek"
+   ],
+   "teks": "Konsumsi rapat DTSEN 2026 di kab/kota"
+  },
+  {
+   "kode": "2906.BMA.006",
+   "uraian": "PUBLIKASI/LAPORAN SURVEI SOSIAL EKONOMI NASIONAL",
+   "kegiatan": "2906 Penyediaan dan Pengembangan Statistik Kesejahteraan Rakyat",
+   "kro": "2906.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "susenas",
+    "seruti",
+    "sosial ekonomi nasional",
+    "ekonomi rumah tangga triwulanan"
+   ],
+   "teks": "honor petugas pemeriksaan lapangan Survei Sosial Ekonomi Nasional (susenas maret) | honor petugas pemeriksaan updating listing (susenas maret) | honor petugas pendataan lapangan Survei Ekonomi Rumah Tangga Triwulanan (Seruti) | honor petugas pendataan lapangan Survei Ekonomi Rumah Tangga Triwulanan (Seruti) terintegrasi Susenas | honor petugas pendataan lapangan Survei Sosial Ekonomi Nasional (susenas maret) | honor petugas pendataan lapangan Survei Sosial Ekonomi Nasional (susenas september) | honor petugas pendataan lapangan updating listing (susenas maret) | honor petugas pendataan lapangan updating listing (susenas september) | honor petugas pengolahan Survei Ekonomi Rumah Tangga Triwulanan (Seruti) | honor petugas pengolahan Survei Ekonomi Rumah Tangga Triwulanan (Seruti) terintegrasi Susenas | honor petugas pengolahan Survei Sosial Ekonomi Nasional (susenas maret) | honor petugas pengolahan Survei Sosial Ekonomi Nasional (susenas september) | honor petugas pengolahan updating listing (susenas maret) | honor petugas pengolahan updating listing (susenas september) | transport lokal pencacahan rentang harga (susenas maret) | transport lokal petugas pemeriksaan lapangan (susenas maret non organik) | transport lokal pencacahan rentang harga susenas september | transport lokal petugas pemeriksaan lapangan (seruti triwulan 2 dan 4) | transport lokal petugas pendataan lapangan (susenas maret non organik) | transport lokal petugas pemeriksaan lapangan (susenas maret organik) | transport lokal petugas pemeriksaan lapangan (susenas september organik) | transport lokal petugas pemeriksaan lapangan updating listing (susenas maret organik) | transport lokal petugas pemeriksaan lapangan updating listing (susenas september organik) | paket data pelatihan petugas susenas maret | paket data pelatihan petugas susenas september | perlengkapan pelatihan petugas susenas september | perlengkapan petugas pelatihan petugas susenas maret | spanduk pelatihan petugas susenas maret | spanduk pelatihan petugas susenas september | honor pengajar pelatihan petugas susenas maret | honor pengajar pelatihan petugas susenas september | pencetakan buku pedoman seruti (pelatihan petugas susenas maret) | pencetakan buku pedoman Susenas maret | pencetakan buku pedoman Susenas september | pencetakan kuesioner lapangan Susenas maret | pencetakan kuesioner lapangan Susenas september | pencetakan kuesioner pelatihan petugas Susenas maret | pencetakan kuesioner vseruti26.inti (pelatihan petugas susenas maret) | pencetakan vseruti26.inti (pelaksanaan lapangan seruti triwulan 2, 3, dan 4) | pencetakan vseruti26.mak (pelaksanaan lapangan seruti triwulan 2 dan 4) | pencetakan vseruti27.inti (pelaksanaan lapangan seruti triwulan 1) | transport peserta opd pelatihan petugas susenas maret | pelatihan petugas susenas maret | pelatihan petugas susenas september | perjalanan petugas susenas maret | perjalanan petugas susenas september | perjalanan pencacahan daerah sulit susenas | Perjalanan Ground check DTSEN PBI 2026 | Perjalanan Ground check DTSEN PBI 2026 Tahap 2"
+  },
+  {
+   "kode": "2907.BMA.006",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK KETAHANAN SOSIAL",
+   "kegiatan": "2907 Penyediaan dan Pengembangan Statistik Ketahanan Sosial",
+   "kro": "2907.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "ketahanan sosial",
+    "pilkada",
+    "pemilu",
+    "spkp"
+   ],
+   "teks": ""
+  },
+  {
+   "kode": "2907.BMA.008",
+   "uraian": "PUBLIKASI/LAPORAN PENDATAAN POTENSI DESA",
+   "kegiatan": "2907 Penyediaan dan Pengembangan Statistik Ketahanan Sosial",
+   "kro": "2907.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "podes",
+    "potensi desa"
+   ],
+   "teks": "Honor petugas pendataan lapangan | Transport petugas pemeriksaan lapangan desa | Transport petugas pendataan lapangan desa | Perlengkapan Fullday pelatihan petugas | Spanduk pelatihan petugas podes | Honor Pengajar Fullday pelatihan petugas | Paket Meeting Fullday pelatihan petugas | Perjalanan Fullday pelatihan petugas | Paket Data Petugas Lapangan"
+  },
+  {
+   "kode": "2907.UBB.006",
+   "uraian": "PEMBINAAN DESA CINTA STATISTIK",
+   "kegiatan": "2907 Penyediaan dan Pengembangan Statistik Ketahanan Sosial",
+   "kro": "2907.UBB Fasilitasi dan Pembinaan Pemerintah Desa[Base Line]",
+   "alias": [
+    "desa cantik",
+    "desa cinta statistik"
+   ],
+   "teks": "Konsumsi Desa Cantik | Biaya cetak spanduk dalam rangka sosialisasi Desa Cantik di Kab/Kota | Honorarium Narasumber (Pejabat Eselon II) | Honorarium Narasumber (Pejabat Eselon III) | Konsumsi evaluasi desa cantik | Perjalanan peserta dalam rangka evaluasi desa cantik"
+  },
+  {
+   "kode": "2908.BMA.004",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK JASA",
+   "kegiatan": "2908 Penyediaan dan Pengembangan Statistik Jasa",
+   "kro": "2908.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "statistik jasa",
+    "vrest",
+    "akomodasi",
+    "vhts",
+    "koperasi simpan pinjam",
+    "keuangan pemerintah desa",
+    "makan minum",
+    "k3",
+    "penyedia makan minum"
+   ],
+   "teks": "Honor Petugas Pendataan Lapangan Survei Lembaga Keuangan - Koperasi Simpan Pinjam | Honor Petugas Pendataan Lapangan Survei Perusahaan/Usaha Penyedia Makan Minum UMK | Honor Petugas Pendataan Lapangan Survei Statistik Keuangan Keuangan Pemerintah Desa - K3 | Honor Petugas Pendataan Lapangan Survei Usaha/Perusahaan Penyedia Jasa Akomodasi Bulanan | Honor Petugas Pendataan Lapangan Survei Usaha/Perusahaan Penyedia Jasa Akomodasi Tahunan | Honor Petugas Pendataan Listing Survei Perusahaan/Usaha Penyedia Makan Minum UMK | Honor Petugas Pengolahan Survei Lembaga Keuangan - Koperasi Simpan Pinjam | Honor Petugas Pengolahan Survei Statistik Keuangan Keuangan Pemerintah Desa - K3 | Transport lokal Petugas Pemeriksaan Lapangan Survei Lembaga Keuangan - Koperasi Simpan Pinjam | Transport Lokal Petugas Pemeriksaan Lapangan Survei Perusahaan/Usaha Penyedia Makan Minum UMK | Transport Lokal Petugas Pemeriksaan Lapangan Survei Statistik Keuangan Keuangan Pemerintah Desa - K3 | Transport Lokal Petugas Pemeriksaan Lapangan Survei Usaha/Perusahaan Penyedia Jasa Akomodasi Bulanan | Transport Lokal Petugas Pemeriksaan Lapangan Survei Usaha/Perusahaan Penyedia Jasa Akomodasi Tahunan | Transport Lokal Petugas Pemeriksaan Listing Survei Perusahaan/Usaha Penyedia Makan Minum UMK | Konsumsi Pelatihan Petugas Survei Bidang Jasa Pariwisata 2026 | Perlengkapan Pelatihan Petugas Survei Bidang Jasa Pariwisata 2026 | Paket Data Pelatihan Petugas Survei Bidang Jasa Pariwisata 2026 | Honor Pengajar Pelatihan Petugas Survei Bidang Jasa Pariwisata 2026 | Pencetakan kuesioner SLK Koperasi Simpan Pinjam | Pencetakan Kuesioner Survey Statistik Keuangan Pemerintah Desa (K3) 2025-2026 | Transport Lokal Pelatihan Petugas Survei Bidang Jasa Pariwisata 2026 | Biaya pulsa petugas Survei Bidang Jasa Pariwisata"
+  },
+  {
+   "kode": "2909.BMA.005",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK PETERNAKAN, PERIKANAN, DAN KEHUTANAN",
+   "kegiatan": "2909 Penyediaan dan Pengembangan Statistik Peternakan, Perikanan, dan Kehutanan",
+   "kro": "2909.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "pemotongan ternak",
+    "peternakan",
+    "perikanan",
+    "kehutanan",
+    "ltb"
+   ],
+   "teks": "honor petugas pendataan lapangan laporan pemotongan ternak bulanan"
+  },
+  {
+   "kode": "2909.BMA.006",
+   "uraian": "PUBLIKASI/LAPORAN SURVEI PERTANIAN TERINTEGRASI",
+   "kegiatan": "2909 Penyediaan dan Pengembangan Statistik Peternakan, Perikanan, dan Kehutanan",
+   "kro": "2909.BMA Data dan Informasi Publik[Penambahan alokasi dari SABA 999.08 ke 9A]",
+   "alias": [
+    "sitasi",
+    "survei pertanian terintegrasi",
+    "upb",
+    "utl",
+    "utp",
+    "spt"
+   ],
+   "teks": "Survei Pertanian Terintegrasi | honor petugas pendataan lapangan survei pertanian terintegrasi (sampel upb) | honor petugas pendataan lapangan survei pertanian terintegrasi (sampel utl) | honor petugas pendataan lapangan survei pertanian terintegrasi (sampel utp) | transport lokal petugas pemeriksaan lapangan survei pertanian terintegrasi (sampel upb) | transport lokal petugas pemeriksaan lapangan survei pertanian terintegrasi (sampel utl) | transport lokal petugas pemeriksaan lapangan survei pertanian terintegrasi (sampel utp) | biaya paket data pelatihan petugas lapangan sitasi2026 | perlengkapan pelatihan petugas lapangan sitasi2026 | konsumsi pelatihan petugas sitasi2026 di kab/kota | honor pengajar pelatihan petugas lapangan sitasi2026 | perjalanan peserta pelatihan petugas sitasi2026 di kab/kota"
+  },
+  {
+   "kode": "2910.BMA.007",
+   "uraian": "PUBLIKASI/ LAPORAN STATISTIK TANAMAN PANGAN",
+   "kegiatan": "2910 Penyediaan dan Pengembangan Statistik Tanaman Pangan, Hortikultura, dan Perkebunan",
+   "kro": "2910.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "ksa",
+    "kerangka sampel area",
+    "tanaman pangan",
+    "skgb",
+    "konversi gabah",
+    "ubinan",
+    "padi",
+    "jagung",
+    "palawija",
+    "sphp"
+   ],
+   "teks": "honor petugas pendataan lapangan kerangka sampel area (ksa) jagung | honor petugas pendataan lapangan kerangka sampel area (ksa) padi | konsumsi pelatihan petugas pendataan ksa (1x makan 2x snack) | honor pengajar pelatihan petugas pendataan ksa | transport lokal pelatihan petugas pendataan ksa | transport perjalanan peserta OPD pelatihan petugas pendataan ksa | biaya paket data pengumpulan data kerangka sampel area (ksa) jagung | biaya paket data pengumpulan data kerangka sampel area (ksa) padi | Survei Konversi Gabah ke Beras | honor petugas pemeriksa lapangan SKGB - Giling | Honor petugas pemeriksa lapangan SKGB - Kering | honor petugas pendataan lapangan SKGB - Giling | honor petugas pendataan lapangan SKGB -Kering | transport lokal pendataan petugas SKGB | transport lokal petugas pemeriksa lapangan SKGB | Pengadaan Computer Supplies | Biaya Paket Data Petugas | Biaya Penggantian Responden SKGB - Giling | Biaya Penggantian Responden SKGB - Kering"
+  },
+  {
+   "kode": "2910.BMA.008",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK HORTIKULTURA DAN PERKEBUNAN",
+   "kegiatan": "2910 Penyediaan dan Pengembangan Statistik Tanaman Pangan, Hortikultura, dan Perkebunan",
+   "kro": "2910.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "komstrat",
+    "hortikultura",
+    "perkebunan",
+    "indeks komstrat"
+   ],
+   "teks": "honor petugas pendataan lapangan listing bs indeks komstrat | honor petugas pendataan lapangan rumah tangga indeks komstrat | konsumsi pelatihan petugas survei perkebunan tahunan dan updating direktori upb dan utl (2 snack 1 makan) | konsumsi pelatihan petugas pendataan lapangan rumah tangga indeks komstrat | honor pengajar pelatihan petugas survei perkebunan tahunan dan updating direktori upb dan utl | honor pengajar pelatihan petugas pendataan lapangan rumah tangga indeks komstrat | pencetakan dokumen survei perkebunan | transport lokal pelatihan petugas survei perkebunan tahunan dan updating direktori upb dan utl | transport lokal pelatihan petugas pendataan lapangan rumah tangga indeks komstrat | transport opd pelatihan petugas survei perkebunan tahunan dan updating direktori upb dan utl | transport opd pelatihan petugas pendataan lapangan rumah tangga indeks komstrat"
+  },
+  {
+   "kode": "8130.BMA.005",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK PETERNAKAN, PERIKANAN, DAN KEHUTANAN",
+   "kegiatan": "8130 Penyediaan dan Pengembangan Statistik Sumber Daya Hayati",
+   "kro": "8130.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "sumber daya hayati",
+    "peternakan",
+    "perikanan"
+   ],
+   "teks": "pencetakan kuesioner statistik peternakan | biaya paket data pengumpulan data laporan pemotongan ternak bulanan"
+  },
+  {
+   "kode": "8130.BMA.007",
+   "uraian": "PUBLIKASI/ LAPORAN STATISTIK TANAMAN PANGAN",
+   "kegiatan": "8130 Penyediaan dan Pengembangan Statistik Sumber Daya Hayati",
+   "kro": "8130.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [],
+   "teks": "honor petugas pendataan lapangan survei pertanian tanaman pangan/ubinan padi | honor petugas pendataan lapangan survei pertanian tanaman pangan/ubinan palawija | honor petugas pendataan lapangan updating listing blok sensus survei pertanian tanaman pangan/ubinan palawija | honor petugas pengolahan survei pertanian tanaman pangan/ubinan padi | honor petugas pengolahan survei pertanian tanaman pangan/ubinan palawija | honor petugas pengolahan updating listing blok sensus survei pertanian tanaman pangan/ubinan palawija | honor petugas pendataan lapangan SKJG | honor petugas pemeriksa lapangan SKJG | transport lokal petugas pemeriksaan lapangan kerangka sampel area (ksa) jagung | transport lokal petugas pemeriksaan lapangan kerangka sampel area (ksa) padi | transport lokal petugas pemeriksaan lapangan survei pertanian tanaman pangan/ubinan padi | konsumsi briefing petugas pendataan kerangka sampel area (ksa) | konsumsi pelatihan petugas SKJG | perlengkapan pelatihan petugas pendataan ksa | Pengadaan perlengkapan petugas SKJG | Pengadaan perlengkapan pendataan (karung) | Biaya Paket Data Pelatihan Petugas | Honor pengajar petugas SKJG | pencetakan daftar sp dan sub-s | transport briefing petugas pendataan kerangka sampel area (ksa) | perjalanan pelatihan petugas SKJG | biaya penggantian biaya responden survei pertanian tanaman pangan/ubinan padi | biaya penggantian biaya responden survei pertanian tanaman pangan/ubinan palawija | biaya penggantian biaya responden survei konversi jagung"
+  },
+  {
+   "kode": "8130.BMA.008",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK HORTIKULTURA DAN PERKEBUNAN",
+   "kegiatan": "8130 Penyediaan dan Pengembangan Statistik Sumber Daya Hayati",
+   "kro": "8130.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [],
+   "teks": "honor petugas pendataan lapangan survei perusahaan perkebunan bulanan | honor petugas pendataan lapangan survei perusahaan perkebunan tahunan | honor petugas pendataan lapangan updating direktori perusahaan pertanian (dpp) dan direktori usaha pertanian lainnya (dutl) | honor petugas pengolahan survei perusahaan perkebunan bulanan | honor petugas pengolahan survei perusahaan perkebunan tahunan | sisa honor petugas pendataan lapangan rumah tangga indeks komstrat | transport lokal petugas pemeriksaan lapangan rumah tangga indeks komstrat | transport lokal petugas pemeriksaan lapangan survei perusahaan perkebunan bulanan | biaya paket data pelatihan petugas survei perkebunan tahunan dan updating direktori upb dan utl | perlengkapan pelatihan petugas survei perkebunan tahunan dan updating direktori upb dan utl | biaya paket data pengumpulan data indeks komstrat | biaya paket data pengumpulan data updating direktori perusahaan pertanian (dpp) dan direktori usaha pertanian lainnya (dutl)"
+  },
+  {
+   "kode": "8131.BMA.005",
+   "uraian": "PUBLIKASI/LAPORAN STATISTIK SUMBER DAYA MINERAL DAN KONSTRUKSI",
+   "kegiatan": "8131 Penyediaan dan Pengembangan Statistik Sumber Daya Mineral dan Konstruksi",
+   "kro": "8131.BMA Data dan Informasi Publik[Base Line]",
+   "alias": [
+    "pertambangan",
+    "penggalian",
+    "energi",
+    "sumber daya mineral",
+    "konstruksi"
+   ],
+   "teks": "honor petugas pendataan lapangan survei captive power | honor petugas pendataan lapangan survei perusahaan konstruksi tahunan | honor petugas pendataan lapangan survei tahunan perusahaan industri manufaktur | honor petugas pendataan lapangan survei tahunan perusahaan penggalian bahan industri dan konstruksi | honor petugas pengolahan survei tahunan perusahaan industri manufaktur | transport lokal petugas pemeriksaan lapangan pemutakhiran direktori perusahaan awal (dpa) | transport lokal petugas pemeriksaan lapangan survei captive power | transport lokal petugas pemeriksaan lapangan survei perusahaan konstruksi tahunan | transport lokal petugas pemeriksaan lapangan survei perusahaan konstruksi triwulanan | transport lokal petugas pemeriksaan lapangan survei tahunan perusahaan industri manufaktur | transport lokal petugas pemeriksaan lapangan survei tahunan usaha penggalian bahan industri dan konstruksi | perlengkapan pelatihan petugas survei statistik pertambangan dan energi | pencetakan kuesioner stpim - iia | pencetakan kuesioner survei pertambangan dan energi | pencetakan pedoman survei pertambangan dan energi | biaya paket data pemutakhiran direktori perusahaan awal (dpa) | biaya paket data pendataan lapangan survei captive power | biaya paket data pendataan lapangan survei perusahaan konstruksi tahunan | biaya paket data pendataan lapangan survei perusahaan konstruksi triwulanan | biaya paket data pendataan lapangan survei tahunan usaha penggalian bahan industri dan konstruksi | penambahan dan matching direktori perusahaan awal industri manufaktur ke instansi lain di kab/kota"
+  },
+  {
+   "kode": "2886.EBA.956",
+   "uraian": "Layanan Dukungan Manajemen Internal[Base Line] Layanan BMN",
+   "kegiatan": "2886 Dukungan Manajemen dan Pelaksanaan Tugas Teknis Lainnya BPS Provinsi",
+   "kro": "2886.EBA Layanan Dukungan Manajemen Internal[Base Line]",
+   "alias": [],
+   "teks": "Perjalanan dalam rangka administrasi BMN"
+  },
+  {
+   "kode": "2886.EBA.962",
+   "uraian": "Layanan Umum",
+   "kegiatan": "2886 Dukungan Manajemen dan Pelaksanaan Tugas Teknis Lainnya BPS Provinsi",
+   "kro": "2886.EBA Layanan Dukungan Manajemen Internal[Base Line]",
+   "alias": [],
+   "teks": "Konsumsi Rapat"
+  },
+  {
+   "kode": "2886.EBA.994",
+   "uraian": "Layanan Perkantoran",
+   "kegiatan": "2886 Dukungan Manajemen dan Pelaksanaan Tugas Teknis Lainnya BPS Provinsi",
+   "kro": "2886.EBA Layanan Dukungan Manajemen Internal[Base Line]",
+   "alias": [],
+   "teks": "Belanja Gaji Pokok PNS | Belanja Gaji Pokok PNS (13) | Belanja Gaji Pokok PNS (14) | Belanja Pembulatan Gaji PNS | Belanja Pembulatan Gaji PNS (13) | Belanja Pembulatan Gaji PNS (14) | Tunj.Suami/Istri PNS | Tunj.Suami/Istri PNS (13) | Tunj.Suami/Istri PNS (14) | Tunj. Anak PNS | Tunj. Anak PNS (13) | Tunj. Anak PNS (14) | Tunj.Struktural PNS | Tunj.Struktural PNS (13) | Tunj.Struktural PNS (14) | Tunj.Fungsional PNS | Tunj.Fungsional PNS (13) | Tunj.Fungsional PNS (14) | Tunj. PPh PNS | Tunj. PPh PNS (13) | Tunj. PPh PNS (14) | Tunj. Beras PNS | Uang Makan PNS | Tunjangan Umum PNS | Tunjangan Umum PNS (13) | Tunjangan Umum PNS (14) | Belanja Gaji Pokok PPPK | Belanja Pembulatan Gaji PPPK | Belanja Tunjangan Suami/Istri PPPK | Belanja Tunjangan Anak PPPK | Belanja Tunjangan Fungsional PPPK | Belanja Tunjangan Beras PPPK | Belanja Uang Makan PPPK | Belanja Tunjangan Umum PPPK | Belanja Uang Lembur | Tunjangan Kinerja | Belanja Pegawai Tunjangan Khusus/Kegiatan/Kinerja PPPK | Biaya pengurusan surat kendaraan eselon iii/Operasional | Biaya pengurusan surat kendaraan roda 2 | Keperluan sehari-hari perkantoran | Pengiriman Surat Dinas | Kuasa Pengguna Anggaran | Pejabat Pembuat Komitmen | Pejabat Penandatangan SPM | Bendahara | Pejabat pengadaan | Staf Pengelola Keuangan | Konsumsi Rapat Dengan Stakeholder | Belanja Barang Ekstrakomptabel | Biaya langganan listrik | Biaya langganan telepon | Biaya lisensi aplikasi meeting daring | Koneksi internet | Biaya Jasa Manajemen Building | Pemeliharaan gedung kantor | Pemeliharaan halaman kantor | Pemeliharaan kendaraan operasional roda 2 | Pemeliharaan Air conditioner/AC | Pemeliharaan kendaraan operasional eselon iii/Operasional | Pemeliharaan PC/laptop/notebook | Pemeliharaan printer | Pemeliharaan BMN Lainnya | Pemeliharaan Jaringan Listrik | Perjalanan Rapat Pimpinan Kepala BPS Kab/Kot | Perjalanan Pembinaan Penyusunan LK di BPS Provinsi | Perjalanan pengelola keuangan ke KPPN"
+  },
+  {
+   "kode": "2886.EBD.955",
+   "uraian": "Layanan Manajemen Kinerja Internal[Base Line] Layanan Manajemen Keuangan",
+   "kegiatan": "2886 Dukungan Manajemen dan Pelaksanaan Tugas Teknis Lainnya BPS Provinsi",
+   "kro": "2886.EBD Layanan Manajemen Kinerja Internal[Base Line]",
+   "alias": [],
+   "teks": "Pengelola SAI tingkat satuan kerja anggota | Pengelola SAI tingkat satuan kerja ketua | Pengelola SAI tingkat satuan koordinator | Perjalanan pengelola keuangan ke KPPN"
+  },
+  {
+   "kode": "2886.EBD.961",
+   "uraian": "Layanan Reformasi Kinerja",
+   "kegiatan": "2886 Dukungan Manajemen dan Pelaksanaan Tugas Teknis Lainnya BPS Provinsi",
+   "kro": "2886.EBD Layanan Manajemen Kinerja Internal[Base Line]",
+   "alias": [],
+   "teks": "Honor Narasumber Eselon III"
+  }
+ ]
+}

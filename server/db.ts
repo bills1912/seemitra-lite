@@ -383,6 +383,10 @@ const MIGRASI: string[] = [
     PRIMARY KEY (jenis, bulan, mitra_id, kegiatan_id)
   );
   `,
+  /* 12 — RO (Rincian Output) kegiatan untuk pengelompokan di menu Progres, mis. 2906.BMA.006.
+     Bila kosong, RO diambil dari kode MAK; bila MAK juga kosong, aplikasi menyarankan RO dari nama kegiatan. */ `
+  ALTER TABLE kegiatan ADD COLUMN ro TEXT;
+  `,
 ];
 
 

@@ -37,6 +37,8 @@ Progres kegiatan & petugas (`server/routes/progres.ts`, `server/fasih.ts`, `src/
 - Data dari impor file rekap (CSV/Excel, mis. Fasih SM "Rekap pencacah berbasis wilayah") atau tarikan Fasih SM (prototipe: aktif bila `FASIH_AKTIF=ya` dan fungsi `ambilRekapFasih` di `server/fasih.ts` sudah diisi; tarik tiap jam untuk kegiatan "otomatis").
 - Kolom dikenali dari judul (`PETA`); kolom angka lain = status apa adanya → dikelompokkan `kategoriStatus()` (selesai/terkirim/draf/ditolak/dicabut/lainnya; sisa = belum). File wajib wilayah satker sendiri.
 - `progres_impor` (ringkasan disimpan selamanya untuk tren) + `progres_baris` (rincian, hanya 3 impor terakhir per kegiatan). Administrasi = `dokumen_terbit` (dicatat saat SPK/BAST dibuat; per bulan pelaksanaan `bulan_kegiatan`).
+- Halaman depan Progres dikelompokkan per RO. Urutan RO: `kegiatan.ro` (diatur manual) → dari kode MAK → `saranRo()` (tebakan dari nama kegiatan, harus dikonfirmasi lewat tombol Pakai). Acuan RO = `server/data/ro-pok-2026.json` (dari POK 2026; `alias` = singkatan survei seperti susenas, spkrt). Nanti akan ditambah lapisan Kedeputian di atas RO.
+- Progres per petugas hanya ada di dalam detail kegiatan (tab Per petugas), bukan menu/tab terpisah.
 
 Struktur: `server/` (API Hono + SQLite), `src/pages/` (halaman React), `src/components/ui.tsx` (komponen dasar), `templates/` (template Word bawaan).
 

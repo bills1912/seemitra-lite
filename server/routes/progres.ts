@@ -20,6 +20,9 @@ import { batasiPengguna } from '../pembatas.ts';
 import { bacaTabel, buatExcel } from '../excel.ts';
 import { unduh } from './data.ts';
 import { fasihAktif, tarikDariFasih } from '../fasih.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const progres = new Hono<Env>();
 
@@ -236,24 +239,73 @@ function pencocokMitra() {
 }
 const batasProgres = batasiPengguna('progres', 120, 60e3, 'Terlalu sering memuat data progres. Coba lagi sebentar lagi.');
 
+/* ================= Daftar RO acuan & saran RO dari nama kegiatan ================= */
+/**
+ * Acuan RO diambil dari POK (server/data/ro-pok-2026.json — hasil baca POK TA 2026; kode RO BPS berlaku nasional).
+ * Setiap RO punya alias (singkatan survei, mis. "susenas", "sakernas", "spkrt") dan teks rincian POK
+ * untuk menebak RO sebuah kegiatan dari namanya. Untuk memperbarui: ganti berkas JSON-nya.
+ */
+type RoAcuan = { kode: string; uraian: string; kegiatan: string; kro: string; alias: string[]; teks: string };
+const ACUAN_RO: RoAcuan[] = (() => {
+  try {
+    const f = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'ro-pok-2026.json');
+    return (JSON.parse(fs.readFileSync(f, 'utf8')) as { ro: RoAcuan[] }).ro;
+  } catch (e) { console.error('[progres] acuan RO tidak terbaca:', e); return []; }
+})();
+export const POLA_RO = /^\d{4}\.[A-Z]{3}\.\d{3}$/;
+const KATA_UMUM = new Set(['survei', 'survey', 'petugas', 'honor', 'pendataan', 'lapangan', 'dan', 'untuk', 'tahun', 'kegiatan', 'bps', 'kab', 'kota', 'kabupaten',
+  'data', 'pengolahan', 'pemeriksaan', 'transport', 'lokal', 'pelatihan', 'pengumpulan', 'dalam', 'rangka', 'di', 'ke', 'the', 'dengan', 'mitra', 'triwulan',
+  'bulanan', 'tahunan', 'semester', 'rapat', 'koordinasi', 'konsumsi', 'perjalanan', 'pengadaan', 'paket', 'meeting', 'evaluasi', 'januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember', 'tw']);
+const token = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((t) => t.length >= 2 && !KATA_UMUM.has(t) && !/^\d+$/.test(t));
+/** singkatan dari huruf awal kata-kata (mis. "Survei Pola Konsumsi Rumah Tangga" → "spkrt") */
+const singkatan = (s: string) => s.toLowerCase().replace(/publikasi\s*\/\s*laporan/g, '').replace(/[^a-z ]+/g, ' ').split(' ').filter((w) => w.length > 1 && !['dan', 'di', 'ke'].includes(w)).map((w) => w[0]).join('');
+const INDEKS_RO = ACUAN_RO.map((r) => {
+  const isi = `${r.uraian} ${r.teks}`.toLowerCase();
+  return { r, kata: new Set(token(isi)), alias: r.alias.map((a) => a.toLowerCase()), singkat: singkatan(r.uraian) };
+});
+const FREKUENSI = new Map<string, number>();
+for (const x of INDEKS_RO) for (const t of x.kata) FREKUENSI.set(t, (FREKUENSI.get(t) ?? 0) + 1);
+/** Tebak RO dari nama kegiatan. Mengembalikan null bila tidak cukup yakin. */
+export function saranRo(nama: string): { kode: string; alasan: string } | null {
+  const teks = ` ${nama.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+  const kata = token(nama);
+  let terbaik: { kode: string; skor: number; alasan: string } | null = null;
+  for (const x of INDEKS_RO) {
+    let skor = 0; let alasan = '';
+    for (const a of x.alias) if (teks.includes(` ${a} `)) { const b = a.length >= 4 ? 6 : 3; if (b > skor) { skor = b; alasan = a; } }
+    if (x.singkat.length >= 3 && kata.includes(x.singkat)) { skor += 6; alasan ||= x.singkat; }
+    const cocokKata = kata.filter((t) => x.kata.has(t));
+    // tanpa alias/singkatan, minimal 2 kata yang cocok agar saran tidak asal
+    if (!alasan && cocokKata.length < 2) continue;
+    for (const t of cocokKata) skor += 2 / (FREKUENSI.get(t) ?? 1);
+    if (skor > (terbaik?.skor ?? 0)) terbaik = { kode: x.r.kode, skor, alasan: alasan || cocokKata.slice(0, 3).join(', ') };
+  }
+  return terbaik && terbaik.skor >= 1.5 ? { kode: terbaik.kode, alasan: terbaik.alasan } : null;
+}
+
 /* ================= Rute ================= */
 /** Halaman luar: semua kegiatan (tahun terpilih) + progres pendataan & administrasi, untuk dikelompokkan per RO */
 progres.get('/progres', batasProgres, (c) => {
   const tahun = /^\d{4}$/.test(c.req.query('tahun') ?? '') ? c.req.query('tahun')! : String(new Date().getFullYear());
-  const kegiatan = db.prepare(`SELECT id, nama, singkatan, jenis, tanggal_mulai, tanggal_selesai, bulan_honor, mak, pok_info FROM kegiatan
+  const kegiatan = db.prepare(`SELECT id, nama, singkatan, jenis, tanggal_mulai, tanggal_selesai, bulan_honor, mak, pok_info, ro FROM kegiatan
     WHERE dihapus IS NULL AND (substr(bulan_honor,1,4) = ? OR substr(tanggal_mulai,1,4) = ? OR substr(tanggal_selesai,1,4) = ?)
-    ORDER BY tanggal_mulai DESC, id DESC`).all(tahun, tahun, tahun) as { id: number; nama: string; mak: string | null; pok_info: string | null; [k: string]: unknown }[];
+    ORDER BY tanggal_mulai DESC, id DESC`).all(tahun, tahun, tahun) as { id: number; nama: string; mak: string | null; pok_info: string | null; ro: string | null; [k: string]: unknown }[];
   const ids = kegiatan.map((k) => k.id);
   const impor = new Map(imporTerakhir(ids).map((i) => [i.kegiatan_id, i]));
   const adm = administrasi(ids);
   const fasih = new Map((db.prepare('SELECT kegiatan_id, survei, otomatis, terakhir, pesan FROM progres_fasih').all() as { kegiatan_id: number }[]).map((f) => [f.kegiatan_id, f]));
   return c.json({
     tahun, fasihAktif: fasihAktif(),
+    daftarRo: ACUAN_RO.map((r) => ({ kode: r.kode, uraian: r.uraian, kegiatan: r.kegiatan })),
     kegiatan: kegiatan.map((k) => {
       const i = impor.get(k.id);
       const pok = k.pok_info ? JSON.parse(k.pok_info) : null;
+      // urutan: RO yang dipilih manual → dari kode MAK → saran dari nama kegiatan (belum dipakai sampai dikonfirmasi)
+      const dariMak = roDariMak(k.mak ?? pok?.mak ?? null);
+      const ro = k.ro ?? dariMak;
       return {
-        ...k, pok_info: undefined, ro: roDariMak(k.mak ?? pok?.mak ?? null),
+        ...k, pok_info: undefined, ro, roSumber: k.ro ? 'manual' : dariMak ? 'mak' : null,
+        saranRo: ro ? null : saranRo(`${k.nama} ${k.singkatan ?? ''}`),
         progres: i ? { id: i.id, waktu: i.waktu, sumber: i.sumber, ...JSON.parse(i.ringkasan) } : null,
         administrasi: adm.get(k.id) ?? { petugas: 0, spk: 0, bast: 0 },
         fasih: fasih.get(k.id) ?? null,
@@ -316,6 +368,17 @@ progres.post('/progres/kegiatan/:id/impor', async (c) => {
   return c.json({ ok: true, id, ringkasan, kolom: hasil.kolomStatus, peringatan: hasil.peringatan });
 });
 
+/** Tetapkan RO kegiatan (untuk pengelompokan). null = kembali otomatis dari kode MAK. */
+progres.put('/progres/kegiatan/:id/ro', async (c) => {
+  const k = idKegiatan(c.req.param('id'));
+  const b = await c.req.json().catch(() => ({}));
+  const ro = b.ro === null || b.ro === '' ? null : String(b.ro ?? '').trim().toUpperCase();
+  if (ro !== null && !POLA_RO.test(ro)) throw new GagalError('Kode RO tidak valid. Contoh: 2906.BMA.006');
+  db.prepare("UPDATE kegiatan SET ro = ?, diubah = datetime('now','localtime') WHERE id = ?").run(ro, k.id);
+  catat(c.get('pengguna').nama, 'Atur RO kegiatan', `${k.nama}: ${ro ?? 'otomatis'}`);
+  return c.json({ ok: true });
+});
+
 /** Hapus satu impor (mis. salah file). Admin, atau yang mengimpornya. */
 progres.delete('/progres/impor/:id', (c) => {
   const id = Number(c.req.param('id'));
@@ -326,42 +389,6 @@ progres.delete('/progres/impor/:id', (c) => {
   db.prepare('DELETE FROM progres_impor WHERE id = ?').run(id);
   catat(p.nama, 'Hapus impor progres', `${i.kegiatan} (${i.waktu})`);
   return c.json({ ok: true });
-});
-
-/** Progres per petugas lintas kegiatan (impor terakhir tiap kegiatan pada tahun terpilih) */
-progres.get('/progres/petugas', batasProgres, (c) => {
-  const tahun = /^\d{4}$/.test(c.req.query('tahun') ?? '') ? c.req.query('tahun')! : String(new Date().getFullYear());
-  const kegiatan = new Map((db.prepare(`SELECT id, nama, singkatan FROM kegiatan WHERE dihapus IS NULL AND (substr(bulan_honor,1,4) = ? OR substr(tanggal_mulai,1,4) = ? OR substr(tanggal_selesai,1,4) = ?)`)
-    .all(tahun, tahun, tahun) as { id: number; nama: string; singkatan: string | null }[]).map((k) => [k.id, k]));
-  const impor = imporTerakhir([...kegiatan.keys()]);
-  const cari = pencocokMitra();
-  type P = { kunci: string; nama: string; email: string; mitra_id: number | null; peran: string[]; total: number; kategori: Record<string, number>; kegiatan: { id: number; nama: string; total: number; kategori: Record<string, number> }[] };
-  const peta = new Map<string, P>();
-  const kosong = () => ({ selesai: 0, terkirim: 0, draf: 0, ditolak: 0, dicabut: 0, lainnya: 0, belum: 0 } as Record<string, number>);
-  for (const i of impor) {
-    const kol: string[] = JSON.parse(i.kolom_status);
-    const kat = kol.map(kategoriStatus);
-    const k = kegiatan.get(i.kegiatan_id)!;
-    const rows = db.prepare('SELECT email, nama, peran, total, status FROM progres_baris WHERE impor_id = ?').all(i.id) as { email: string; nama: string; peran: string; total: number; status: string }[];
-    const perKeg = new Map<string, { id: number; nama: string; total: number; kategori: Record<string, number> }>();
-    for (const r of rows) {
-      const kunci = r.email || r.nama.toLowerCase().trim();
-      const m = peta.has(kunci) ? null : cari(r.email, r.nama);
-      const p = peta.get(kunci) ?? { kunci, nama: m?.nama ?? r.nama, email: r.email, mitra_id: m?.id ?? null, peran: [], total: 0, kategori: kosong(), kegiatan: [] };
-      if (!p.peran.includes(r.peran)) p.peran.push(r.peran);
-      const st: number[] = JSON.parse(r.status);
-      const g = perKeg.get(kunci) ?? { id: k.id, nama: k.singkatan || k.nama, total: 0, kategori: kosong() };
-      let isi = 0;
-      st.forEach((n, x) => { p.kategori[kat[x]] += n; g.kategori[kat[x]] += n; isi += n; });
-      const sisa = Math.max(0, r.total - isi);
-      p.kategori.belum += sisa; g.kategori.belum += sisa;
-      p.total += r.total; g.total += r.total;
-      perKeg.set(kunci, g);
-      peta.set(kunci, p);
-    }
-    for (const [kunci, g] of perKeg) peta.get(kunci)!.kegiatan.push(g);
-  }
-  return c.json({ tahun, petugas: [...peta.values()].sort((a, b) => a.nama.localeCompare(b.nama, 'id')) });
 });
 
 /** Unduh progres kegiatan (Excel), tercatat */
