@@ -1,7 +1,7 @@
 /** Tata letak utama: menu samping, bilah atas, dan pencarian cepat (Ctrl+K). */
 import { Kredit } from './Kredit';
 import { Jam } from './Jam';
-import { BookOpenText, CalendarDots, Coins, Crown, GearSix, House, Signature, UsersThree } from '@phosphor-icons/react';
+import { BookOpenText, CalendarDots, ChartLineUp, Coins, Crown, GearSix, House, Signature, UsersThree } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useKunciGulir } from '../lib/kunciGulir';
 import { NavLink, useLocation, useNavigate } from 'react-router';
@@ -36,6 +36,7 @@ export const MENU = [
   { ke: '/', label: 'Beranda', ikon: House },
   { ke: '/mitra', label: 'Mitra', ikon: UsersThree },
   { ke: '/kegiatan', label: 'Kegiatan', ikon: CalendarDots },
+  { ke: '/progres', label: 'Progres', ikon: ChartLineUp },
   { ke: '/rekap', label: 'Rekap Honor', ikon: Coins },
   { ke: '/dokumen', label: 'SPK & BAST', ikon: Signature },
   { ke: '/pengaturan', label: 'Pengaturan', ikon: GearSix },

@@ -15,6 +15,7 @@ import { db, master, ambilPengaturan, buatCadanganOtomatis, catat, kunciRahasia,
 import { bacaSesi, bersihkanSesi, buatSesi, cabutSesi, cocokSandi, cocokSandiTiruan, hapusSesi, hashSandi, sesiLengkap, bolehEkspor, PESAN_TANPA_IZIN_EKSPOR, wajibLogin, type Env } from './auth.ts';
 import { apiMaster } from './routes/master.ts';
 import { pok, sinkronPemakaian } from './routes/pok.ts';
+import { progres, tarikFasihOtomatis } from './routes/progres.ts';
 import { cekSandiBaru } from './sandi.ts';
 import { cekKodeTotp } from './totp.ts';
 import { akun } from './routes/akun.ts';
@@ -71,7 +72,7 @@ app.use('/api/auth/*', bodyLimit({ maxSize: 16 * KB, onError: terlaluBesar('16 K
 const batasCadangan = bodyLimit({ maxSize: 200 * MB, onError: terlaluBesar('200 MB') });
 const batasUmum = bodyLimit({ maxSize: 5 * MB, onError: terlaluBesar('5 MB') });
 const batasPok = bodyLimit({ maxSize: 16 * MB, onError: terlaluBesar('15 MB') });
-app.use('/api/*', (c, next) => (c.req.path === '/api/cadangan/pulihkan' ? batasCadangan(c, next) : c.req.path === '/api/pok/impor' ? batasPok(c, next) : batasUmum(c, next)));
+app.use('/api/*', (c, next) => (c.req.path === '/api/cadangan/pulihkan' ? batasCadangan(c, next) : c.req.path === '/api/pok/impor' || /^\/api\/progres\/kegiatan\/\d+\/impor$/.test(c.req.path) ? batasPok(c, next) : batasUmum(c, next)));
 
 /* ---------- Cek asal permintaan (anti CSRF) ----------
  * Perubahan data (POST/PUT/DELETE) hanya diterima dari halaman aplikasi ini sendiri. */
@@ -344,6 +345,7 @@ app.use('/api/*', async (c, next) => {
   return next();
 });
 app.route('/api', pok);
+app.route('/api', progres);
 app.route('/api', akun);
 app.route('/api', data);
 app.route('/api', laporan);
@@ -381,3 +383,5 @@ function tugasBerkala() {
 }
 tugasBerkala();
 setInterval(tugasBerkala, 6 * 3600e3);
+// progres dari Fasih SM ditarik tiap jam (hanya bila FASIH_AKTIF=ya)
+setInterval(() => { tarikFasihOtomatis().catch((e) => console.error('[fasih]', e)); }, 3600e3).unref();

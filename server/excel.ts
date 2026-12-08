@@ -63,18 +63,20 @@ function bacaCsv(teks: string): string[][] {
 /** Batas impor agar file raksasa tidak membuat server macet */
 const MAKS_BARIS_IMPOR = 5000;
 const MAKS_KOLOM_IMPOR = 50;
-function cekUkuranTabel(baris: number, kolom: number) {
-  if (baris > MAKS_BARIS_IMPOR + 10) throw new GagalError(`File terlalu besar: maksimal ${MAKS_BARIS_IMPOR.toLocaleString('id-ID')} baris per impor. Bagi file menjadi beberapa bagian.`);
-  if (kolom > MAKS_KOLOM_IMPOR) throw new GagalError(`File terlalu lebar: maksimal ${MAKS_KOLOM_IMPOR} kolom. Hapus kolom yang tidak dipakai.`);
+type Batas = { baris: number; kolom: number };
+function cekUkuranTabel(baris: number, kolom: number, batas: Batas = { baris: MAKS_BARIS_IMPOR, kolom: MAKS_KOLOM_IMPOR }) {
+  if (baris > batas.baris + 10) throw new GagalError(`File terlalu besar: maksimal ${batas.baris.toLocaleString('id-ID')} baris per impor. Bagi file menjadi beberapa bagian.`);
+  if (kolom > batas.kolom) throw new GagalError(`File terlalu lebar: maksimal ${batas.kolom} kolom. Hapus kolom yang tidak dipakai.`);
 }
 
 /** Membaca sheet pertama Excel (.xlsx) menjadi tabel teks. */
-async function bacaXlsx(buf: ArrayBuffer): Promise<string[][]> {
+async function bacaXlsx(buf: ArrayBuffer, batas: Batas = { baris: MAKS_BARIS_IMPOR, kolom: MAKS_KOLOM_IMPOR }): Promise<string[][]> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf as ArrayBuffer);
   const ws = wb.worksheets[0];
   if (!ws) return [];
-  cekUkuranTabel(ws.rowCount, ws.columnCount);
+  cekUkuranTabel(ws.rowCount, ws.columnCount, batas);
+  const MAKS_KOLOM_IMPOR = batas.kolom;
   const jumlahKolom = Math.min(ws.columnCount, MAKS_KOLOM_IMPOR);
   const hasil: string[][] = [];
   for (let r = 1; r <= ws.rowCount; r++) {
@@ -85,6 +87,23 @@ async function bacaXlsx(buf: ArrayBuffer): Promise<string[][]> {
     hasil.push(isi);
   }
   return hasil;
+}
+
+/**
+ * Membaca file Excel (.xlsx) / CSV apa adanya menjadi tabel teks (semua kolom), dengan batas ukuran sendiri.
+ * Dipakai impor progres (file rekap Fasih bisa puluhan ribu baris).
+ */
+export async function bacaTabel(buf: ArrayBuffer, namaFile: string, batas: Batas): Promise<string[][]> {
+  const awal = new Uint8Array(buf.slice(0, 8));
+  if (awal[0] === 0xd0 && awal[1] === 0xcf) throw new GagalError('Format .xls (Excel lama) belum didukung. Simpan ulang sebagai .xlsx atau .csv.');
+  if (awal[0] === 0x50 && awal[1] === 0x4b) {
+    try { return await bacaXlsx(buf, batas); }
+    catch (e) { if (e instanceof GagalError) throw e; throw new GagalError('File Excel tidak dapat dibaca. Pastikan file tidak rusak dan berformat .xlsx.'); }
+  }
+  if (!/\.(csv|txt|tsv)$/i.test(namaFile)) throw new GagalError('Format file tidak dikenali. Gunakan file CSV (.csv) atau Excel (.xlsx).');
+  const tabel = bacaCsv(new TextDecoder('utf-8').decode(buf));
+  cekUkuranTabel(tabel.length, Math.max(0, ...tabel.slice(0, 20).map((b) => b.length)), batas);
+  return tabel;
 }
 
 /**

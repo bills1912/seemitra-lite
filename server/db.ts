@@ -343,6 +343,46 @@ const MIGRASI: string[] = [
   ALTER TABLE kegiatan ADD COLUMN pok_info TEXT;
   CREATE INDEX idx_kegiatan_pok ON kegiatan(pok_item);
   `,
+  /* 11 — PROGRES KEGIATAN & PETUGAS.
+     progres_impor = satu kali impor/tarikan rekap (file manual dari ketua tim, atau otomatis dari Fasih SM).
+       kolom_status = daftar nama status apa adanya dari file (mis. "SUBMITTED BY PENCACAH") → berlaku untuk survei apa pun;
+       ringkasan = total per status (disimpan selamanya untuk grafik tren, walau rincian lama dipangkas).
+     progres_baris = rincian per wilayah (SLS/sub-SLS) per petugas; status = JSON { "<status>": jumlah }.
+     progres_fasih = pengaturan penarikan otomatis dari Fasih SM per kegiatan (prototipe).
+     dokumen_terbit = catatan SPK/BAST yang sudah dibuat per mitra per kegiatan (untuk progres administrasi). */ `
+  CREATE TABLE progres_impor (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kegiatan_id INTEGER NOT NULL REFERENCES kegiatan(id) ON DELETE CASCADE,
+    sumber TEXT NOT NULL DEFAULT 'manual',
+    nama_file TEXT,
+    kolom_status TEXT NOT NULL DEFAULT '[]',
+    ringkasan TEXT NOT NULL DEFAULT '{}',
+    jumlah_baris INTEGER NOT NULL DEFAULT 0,
+    diimpor_oleh TEXT,
+    waktu TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX idx_progres_impor_kegiatan ON progres_impor(kegiatan_id, id);
+  CREATE TABLE progres_baris (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    impor_id INTEGER NOT NULL REFERENCES progres_impor(id) ON DELETE CASCADE,
+    kode_wilayah TEXT, kode_kec TEXT, nama_kec TEXT, kode_desa TEXT, nama_desa TEXT,
+    kode_sls TEXT, nama_sls TEXT, sub_sls TEXT,
+    email TEXT, nama TEXT NOT NULL, peran TEXT,
+    total REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT '{}'
+  );
+  CREATE INDEX idx_progres_baris_impor ON progres_baris(impor_id);
+  CREATE TABLE progres_fasih (
+    kegiatan_id INTEGER PRIMARY KEY REFERENCES kegiatan(id) ON DELETE CASCADE,
+    survei TEXT, periode TEXT, otomatis INTEGER NOT NULL DEFAULT 0,
+    terakhir TEXT, pesan TEXT
+  );
+  CREATE TABLE dokumen_terbit (
+    jenis TEXT NOT NULL, bulan TEXT NOT NULL, mitra_id INTEGER NOT NULL, kegiatan_id INTEGER NOT NULL,
+    waktu TEXT NOT NULL DEFAULT (datetime('now','localtime')), oleh TEXT,
+    PRIMARY KEY (jenis, bulan, mitra_id, kegiatan_id)
+  );
+  `,
 ];
 
 
@@ -487,7 +527,7 @@ export function transaksi<T>(fn: () => T): T {
 
 /* ---------------- Cadangan data (format JSON, bisa dipulihkan dari menu Pengaturan) ----------------
  * Catatan: tabel `undangan` sengaja tidak dicadangkan (tautan undangan bersifat sementara). */
-export const TABEL_CADANGAN = ['pengaturan', 'pengguna', 'mitra', 'kegiatan', 'penugasan', 'nomor_dokumen', 'spk_bulan', 'batas_honor', 'sbml', 'riwayat'];
+export const TABEL_CADANGAN = ['pengaturan', 'pengguna', 'mitra', 'kegiatan', 'penugasan', 'nomor_dokumen', 'spk_bulan', 'batas_honor', 'sbml', 'riwayat', 'progres_impor', 'progres_baris', 'progres_fasih', 'dokumen_terbit'];
 /** Tabel yang ikut diekspor tetapi TIDAK ditimpa saat pemulihan (akun & jejak audit tetap milik server ini) */
 const TABEL_TIDAK_DITIMPA = ['pengguna', 'riwayat'];
 /** Kolom rahasia yang tidak pernah ikut file cadangan */

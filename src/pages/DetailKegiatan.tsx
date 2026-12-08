@@ -10,6 +10,7 @@ import type { Kandidat, Kegiatan, Petugas } from '../lib/types';
 import { useAksi, usePengaturan } from '../lib/hooks';
 import { useUmpan } from '../components/umpan';
 import { KartuPok } from '../components/Pok';
+import { ChartLineUp } from '@phosphor-icons/react';
 import { Pilihan } from '../components/pemilih';
 import {
   AngkaHidup, AreaUnggah, Avatar, Batang, Jendela, KepalaHalaman, Kartu, Kolom, Kosong, Kotak, KotakCari, Lencana, Masukan, MasukanRupiah, Memuat, Segmen, Tombol, TombolIkon, cx,
@@ -84,6 +85,7 @@ export function DetailKegiatan() {
         judul={k.nama}
         sub={<span className="flex flex-wrap items-center gap-2"><Lencana warna={st === 'berjalan' ? 'hijau' : st === 'akan' ? 'biru' : 'abu'} titik>{LABEL_STATUS[st]}</Lencana><Lencana warna="brand">{k.jenis}</Lencana>{k.mak && <span className="text-xs text-stone-400">MAK {k.mak}</span>}</span>}
         aksi={<>
+          <Link to={`/progres/${k.id}`}><Tombol varian="kedua" ikon={<ChartLineUp className="size-4" />}>Progres</Tombol></Link>
           <Tombol varian="kedua" ikon={<Pencil className="size-4" />} onClick={() => setUbah(true)}>Ubah</Tombol>
           <Tombol varian="kedua" ikon={<Copy className="size-4" />} onClick={() => setSalin(true)}>Salin</Tombol>
           <TombolIkon label="Hapus kegiatan" onClick={hapusKegiatan} className="border border-stone-200 bg-white hover:bg-rose-50 hover:text-rose-600"><Trash2 className="size-4" /></TombolIkon>

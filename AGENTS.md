@@ -33,6 +33,11 @@ Master Admin (`server/routes/master.ts`, repo `bills1912/master-admin-apps`):
 - SSO: `POST /api/master/sso {satkerId, penggunaId?}` → token 60 detik → `GET /api/sso/<token>` membuat sesi akun itu (bawaan: admin aktif pertama), ditandai `lewat`.
 - Kode satker Seemitra (4 angka) tidak bisa diubah lewat API (dipakai sebagai nama folder data).
 
+Progres kegiatan & petugas (`server/routes/progres.ts`, `server/fasih.ts`, `src/pages/Progres*.tsx`, `src/lib/progres.ts`):
+- Data dari impor file rekap (CSV/Excel, mis. Fasih SM "Rekap pencacah berbasis wilayah") atau tarikan Fasih SM (prototipe: aktif bila `FASIH_AKTIF=ya` dan fungsi `ambilRekapFasih` di `server/fasih.ts` sudah diisi; tarik tiap jam untuk kegiatan "otomatis").
+- Kolom dikenali dari judul (`PETA`); kolom angka lain = status apa adanya → dikelompokkan `kategoriStatus()` (selesai/terkirim/draf/ditolak/dicabut/lainnya; sisa = belum). File wajib wilayah satker sendiri.
+- `progres_impor` (ringkasan disimpan selamanya untuk tren) + `progres_baris` (rincian, hanya 3 impor terakhir per kegiatan). Administrasi = `dokumen_terbit` (dicatat saat SPK/BAST dibuat; per bulan pelaksanaan `bulan_kegiatan`).
+
 Struktur: `server/` (API Hono + SQLite), `src/pages/` (halaman React), `src/components/ui.tsx` (komponen dasar), `templates/` (template Word bawaan).
 
 Keamanan (lihat `docs/PERBAIKAN-KEAMANAN.md`):

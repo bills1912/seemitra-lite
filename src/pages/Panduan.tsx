@@ -14,6 +14,8 @@ const LANGKAH = [
 ];
 
 const TANYA = [
+  ['Bagaimana memantau progres kegiatan?', 'Buka menu Progres. Kegiatan dikelompokkan per RO (dari kode MAK). Pada kartu kegiatan, tekan Impor lalu unggah rekap dari Fasih SM (mis. "Rekap pencacah berbasis wilayah") atau file dari ketua tim (CSV/Excel). Kolom status apa pun dikenali otomatis. Klik kegiatan untuk melihat status (klik status untuk melihat siapa saja & di mana), per wilayah (kecamatan → desa → SLS), per petugas, dan administrasi SPK/BAST.'],
+  ['Dari mana progres administrasi (SPK/BAST)?', 'Dihitung otomatis dari SPK dan BAST yang dibuat di menu SPK & BAST untuk mitra kegiatan itu. Tidak perlu diisi manual.'],
   ['Bagaimana menghubungkan dengan Auto POK?', 'Sambungan diatur oleh pengelola aplikasi dari Master Admin (halaman aplikasi Seemitra Lite → tab "Integrasi Auto POK" → "Sambungkan otomatis"). Setiap satker dikenali otomatis oleh Auto POK lewat kode satkernya. Setelah terhubung, tombol "Pilih dari POK" muncul di kolom kode beban anggaran (MAK) pada formulir kegiatan.'],
   ['POK direvisi, apakah kegiatan perlu diubah?', 'Tidak. Kegiatan yang memakai "Pilih dari POK" selalu menampilkan volume, satuan, dan jumlah anggaran dari POK terbaru di halaman detail kegiatan, lengkap dengan penanda bila angkanya berubah. PDF POK revisi juga bisa diunggah dari Pengaturan → Integrasi POK.'],
   ['PPK berganti, apa yang harus diubah?', 'Cukup buka Pengaturan → Kantor & PPK, ganti nama dan NIP, lalu simpan. SPK & BAST berikutnya otomatis memakai nama baru.'],

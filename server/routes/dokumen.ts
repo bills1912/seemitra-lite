@@ -15,6 +15,7 @@ import { wajibAdmin, type Env } from '../auth.ts';
 import { rekapBulan } from './laporan.ts';
 import { unduh } from './data.ts';
 import { akhirBulan, angka, GagalError, hari, isiNomor, labelBulan, namaBulan, rupiah, tanggalPanjang, terbilang, keTanggal } from '../util.ts';
+import { catatDokumenTerbit } from './progres.ts';
 
 export const dokumen = new Hono<Env>();
 
@@ -216,6 +217,7 @@ dokumen.post('/dokumen/spk', async (c) => {
   } catch (e) {
     throw new GagalError(jelaskanGalatTemplate(e));
   }
+  catatDokumenTerbit('spk', b.bulan, baris.flatMap((m) => m.tugas.map((t) => ({ mitra_id: m.mitra_id, kegiatan_id: t.kegiatan_id }))), c.get('pengguna').nama);
   catat(c.get('pengguna').nama, 'Buat SPK', `${labelBulan(b.bulan)} — ${baris.length} mitra`);
   const nama = baris.length === 1 ? `SPK ${baris[0].nama} - ${labelBulan(b.bulan)}.docx` : `SPK ${labelBulan(b.bulan)}.docx`;
   return unduh(c, hasil, nama, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
@@ -266,6 +268,7 @@ dokumen.post('/dokumen/bast', async (c) => {
     throw new GagalError(jelaskanGalatTemplate(e));
   }
   const kg = b.kegiatan_id ? (db.prepare('SELECT nama FROM kegiatan WHERE id = ?').get(b.kegiatan_id) as { nama: string })?.nama : null;
+  catatDokumenTerbit('bast', b.bulan, baris.flatMap((m) => m.tugas.map((t) => ({ mitra_id: m.mitra_id, kegiatan_id: t.kegiatan_id }))), c.get('pengguna').nama);
   catat(c.get('pengguna').nama, 'Buat BAST', `${kg ?? 'Semua kegiatan'} ${labelBulan(b.bulan)} — ${baris.length} mitra`);
   const nama = `BAST ${kg ? kg + ' ' : ''}${baris.length === 1 ? baris[0].nama + ' ' : ''}- ${labelBulan(b.bulan)}.docx`;
   return unduh(c, hasil, nama, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');

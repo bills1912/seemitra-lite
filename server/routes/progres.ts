@@ -1,0 +1,443 @@
+/**
+ * PROGRES KEGIATAN & PETUGAS
+ *
+ * Sumber data (dua jalur, bentuknya sama):
+ *  a. MANUAL — ketua tim/pemangku kepentingan mengimpor file rekap (CSV/Excel), mis. ekspor Fasih SM
+ *     "Rekap pencacah ... Berbasis Wilayah". Kolom dikenali otomatis dari judulnya.
+ *  b. OTOMATIS — tarikan Fasih SM (server/fasih.ts, prototipe; aktif setelah kodenya dipasang).
+ *
+ * UNIVERSAL: nama status diambil apa adanya dari file (APPROVED BY PENGAWAS, SUBMITTED BY PENCACAH, …),
+ * lalu dikelompokkan ke kategori umum (selesai, terkirim, draf, ditolak, dicabut, lainnya) supaya survei/sensus apa pun
+ * bisa dibandingkan. Sisa (total − semua status) dihitung sebagai "belum".
+ *
+ * Progres administrasi = SPK & BAST yang sudah dibuat untuk mitra kegiatan itu (tabel dokumen_terbit).
+ */
+import { Hono } from 'hono';
+import { db, catat, transaksi, satkerAktif, diSatker, master, type Satker } from '../db.ts';
+import { bolehEkspor, PESAN_TANPA_IZIN_EKSPOR, wajibAdmin, type Env } from '../auth.ts';
+import { GagalError } from '../util.ts';
+import { batasiPengguna } from '../pembatas.ts';
+import { bacaTabel, buatExcel } from '../excel.ts';
+import { unduh } from './data.ts';
+import { fasihAktif, tarikDariFasih } from '../fasih.ts';
+
+export const progres = new Hono<Env>();
+
+/* ================= Kategori status (berlaku untuk survei apa pun) ================= */
+export const KATEGORI = ['selesai', 'terkirim', 'draf', 'ditolak', 'dicabut', 'lainnya'] as const;
+export type Kategori = (typeof KATEGORI)[number];
+export function kategoriStatus(nama: string): Kategori {
+  const n = nama.toUpperCase();
+  if (/REJECT|TOLAK/.test(n)) return 'ditolak';
+  if (/REVOK|CABUT|BATAL/.test(n)) return 'dicabut';
+  if (/APPROV|COMPLET|EDITED|SETUJU|SELESAI|CLEAN|VALID/.test(n)) return 'selesai';
+  if (/SUBMIT|KIRIM|UPLOAD/.test(n)) return 'terkirim';
+  if (/DRAFT|DRAF|OPEN|BUKA|PROSES/.test(n)) return 'draf';
+  return 'lainnya';
+}
+
+/* ================= Membaca file rekap ================= */
+const normal = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Kolom yang dikenali (alias judul kolom, sudah dinormalkan) */
+const PETA: Record<string, string[]> = {
+  kode_wilayah: ['kodewilayahutuh', 'kodewilayah', 'idsls', 'kodesls16', 'idwilayah'],
+  kode_prov: ['kodeprov', 'kodeprovinsi', 'prov'],
+  nama_prov: ['namaprov', 'namaprovinsi', 'provinsi'],
+  kode_kab: ['kodekabkota', 'kodekab', 'kodekabupaten', 'kodekabkot', 'kab'],
+  nama_kab: ['namakabkota', 'namakab', 'namakabupaten', 'kabupatenkota', 'kabkota'],
+  kode_kec: ['kodekec', 'kodekecamatan', 'kec'],
+  nama_kec: ['namakec', 'namakecamatan', 'kecamatan'],
+  kode_desa: ['kodedesa', 'kodedesakel', 'kodedesakelurahan', 'desa'],
+  nama_desa: ['namadesa', 'namadesakel', 'namadesakelurahan', 'desakelurahan'],
+  kode_sls: ['kodesls', 'sls'],
+  nama_sls: ['namasls'],
+  sub_sls: ['subsls', 'kodesubsls'],
+  email: ['email', 'emailpetugas', 'surel'],
+  nama: ['nama', 'namapetugas', 'namapencacah', 'petugas', 'namalengkap'],
+  peran: ['role', 'peran', 'jabatan', 'perantugas'],
+  total: ['totalpenugasan', 'total', 'jumlahpenugasan', 'target', 'jumlahtarget', 'beban'],
+};
+const KOLOM_TEKS = new Set(Object.keys(PETA));
+export const MAKS_BARIS = 60_000;
+
+export type BarisProgres = {
+  kode_wilayah: string; kode_kec: string; nama_kec: string; kode_desa: string; nama_desa: string;
+  kode_sls: string; nama_sls: string; sub_sls: string; email: string; nama: string; peran: string;
+  total: number; status: number[];
+};
+const angkaSel = (v: string) => {
+  const t = v.trim().replace(/\s/g, '');
+  if (t === '' || t === '-') return 0;
+  const n = Number(t.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? n : NaN;
+};
+
+/** Ubah tabel teks (judul + isi) menjadi baris progres. Melempar GagalError dengan pesan yang ramah. */
+export function uraiTabel(tabel: string[][], kodeSatker: string) {
+  // baris judul: baris pertama (dari 10 teratas) yang memuat kolom nama/email
+  let r0 = -1;
+  for (let r = 0; r < Math.min(10, tabel.length); r++) {
+    const n = tabel[r].map((x) => normal(x));
+    if (n.some((x) => PETA.nama.includes(x) || PETA.email.includes(x))) { r0 = r; break; }
+  }
+  if (r0 < 0) throw new GagalError('Kolom "Nama" atau "Email" petugas tidak ditemukan. Pastikan baris pertama file berisi judul kolom (mis. rekap dari Fasih SM).');
+  const judul = tabel[r0].map((x) => x.trim().replace(/^\uFEFF/, ''));
+  const indeks: Record<string, number> = {};
+  judul.forEach((j, c) => {
+    const n = normal(j);
+    for (const [k, alias] of Object.entries(PETA)) if (!(k in indeks) && alias.includes(n)) { indeks[k] = c; return; }
+  });
+  const isi = tabel.slice(r0 + 1).filter((b) => b.some((x) => x.trim()));
+  if (!isi.length) throw new GagalError('File tidak berisi baris data.');
+  if (isi.length > MAKS_BARIS) throw new GagalError(`File terlalu besar: maksimal ${MAKS_BARIS.toLocaleString('id-ID')} baris.`);
+  // kolom status = kolom lain yang isinya angka (≥ 90% baris)
+  const dipakai = new Set(Object.values(indeks));
+  const kolomStatus: { nama: string; c: number }[] = [];
+  judul.forEach((j, c) => {
+    if (dipakai.has(c) || !j) return;
+    const contoh = isi.slice(0, 400);
+    const ok = contoh.filter((b) => !Number.isNaN(angkaSel(b[c] ?? ''))).length;
+    const berisi = contoh.filter((b) => (b[c] ?? '').trim() !== '').length;
+    if (berisi && ok / contoh.length >= 0.9) kolomStatus.push({ nama: j.slice(0, 80).toUpperCase(), c });
+  });
+  if (!kolomStatus.length && !('total' in indeks)) throw new GagalError('Tidak ada kolom angka (status/progres) yang dikenali di file ini.');
+  if (kolomStatus.length > 40) throw new GagalError('Terlalu banyak kolom status (maksimal 40).');
+
+  // file harus milik wilayah satker ini (bila kolom provinsi/kabupaten ada)
+  const peringatan: string[] = [];
+  const kodeFile = (b: string[]) => {
+    if ('kode_wilayah' in indeks && (b[indeks.kode_wilayah] ?? '').replace(/\D/g, '').length >= 4) return (b[indeks.kode_wilayah] ?? '').replace(/\D/g, '').slice(0, 4);
+    if ('kode_prov' in indeks && 'kode_kab' in indeks) return `${(b[indeks.kode_prov] ?? '').replace(/\D/g, '').padStart(2, '0')}${(b[indeks.kode_kab] ?? '').replace(/\D/g, '').padStart(2, '0')}`;
+    return '';
+  };
+  const contohKode = isi.slice(0, 50).map(kodeFile).filter(Boolean);
+  if (contohKode.length && /^\d{4}$/.test(kodeSatker)) {
+    const cocok = (k: string) => (kodeSatker.endsWith('00') ? k.slice(0, 2) === kodeSatker.slice(0, 2) : k === kodeSatker);
+    const salah = contohKode.filter((k) => !cocok(k));
+    if (salah.length === contohKode.length) throw new GagalError(`File ini berisi wilayah ${salah[0]}, bukan wilayah satker Anda (${kodeSatker}).`);
+    if (salah.length) peringatan.push(`Sebagian baris berwilayah di luar satker ${kodeSatker} dan tetap diimpor.`);
+  }
+
+  const t = (b: string[], k: string, maks = 120) => (k in indeks ? (b[indeks[k]] ?? '').trim().slice(0, maks) : '');
+  const baris: BarisProgres[] = [];
+  let lewat = 0;
+  for (const b of isi) {
+    const nama = t(b, 'nama') || t(b, 'email');
+    if (!nama) { lewat++; continue; }
+    const status = kolomStatus.map(({ c }) => { const n = angkaSel(b[c] ?? ''); return Number.isNaN(n) ? 0 : n; });
+    const jumlahStatus = status.reduce((s, x) => s + x, 0);
+    const totalSel = 'total' in indeks ? angkaSel(b[indeks.total] ?? '') : NaN;
+    baris.push({
+      kode_wilayah: t(b, 'kode_wilayah', 30), kode_kec: t(b, 'kode_kec', 10), nama_kec: t(b, 'nama_kec'),
+      kode_desa: t(b, 'kode_desa', 10), nama_desa: t(b, 'nama_desa'), kode_sls: t(b, 'kode_sls', 10), nama_sls: t(b, 'nama_sls'),
+      sub_sls: t(b, 'sub_sls', 10), email: t(b, 'email', 150).toLowerCase(), nama, peran: t(b, 'peran', 40) || 'Petugas',
+      total: Number.isNaN(totalSel) ? jumlahStatus : Math.max(totalSel, 0), status,
+    });
+  }
+  if (!baris.length) throw new GagalError('Tidak ada baris dengan nama/email petugas.');
+  if (lewat) peringatan.push(`${lewat} baris tanpa nama/email petugas dilewati.`);
+  return { kolomStatus: kolomStatus.map((k) => k.nama), baris, peringatan };
+}
+
+/* ================= Ringkasan ================= */
+type Ringkasan = { total: number; status: Record<string, number>; kategori: Record<Kategori | 'belum', number>; petugas: number; wilayah: number; peranUtama: string | null };
+/** Total kegiatan dihitung dari peran utama (pencacah) bila file memuat beberapa peran, agar tidak terhitung ganda */
+function peranUtama(baris: { peran: string }[]) {
+  const daftar = [...new Set(baris.map((b) => b.peran))];
+  if (daftar.length <= 1) return null;
+  return daftar.find((p) => /pencacah|pcl|ppl|enumerator/i.test(p)) ?? null;
+}
+export function hitungRingkasan(kolom: string[], baris: BarisProgres[]): Ringkasan {
+  const utama = peranUtama(baris);
+  const pakai = utama ? baris.filter((b) => b.peran === utama) : baris;
+  const status: Record<string, number> = Object.fromEntries(kolom.map((k) => [k, 0]));
+  const kategori = { selesai: 0, terkirim: 0, draf: 0, ditolak: 0, dicabut: 0, lainnya: 0, belum: 0 };
+  let total = 0;
+  for (const b of pakai) {
+    total += b.total;
+    let isi = 0;
+    b.status.forEach((n, i) => { status[kolom[i]] += n; kategori[kategoriStatus(kolom[i])] += n; isi += n; });
+    kategori.belum += Math.max(0, b.total - isi);
+  }
+  const wilayah = new Set(pakai.map((b) => b.kode_wilayah || `${b.kode_kec || b.nama_kec}.${b.kode_desa || b.nama_desa}.${b.kode_sls || b.nama_sls}.${b.sub_sls}`)).size;
+  return { total, status, kategori, petugas: new Set(baris.map((b) => b.email || b.nama.toLowerCase())).size, wilayah, peranUtama: utama };
+}
+
+/* ================= Simpan impor ================= */
+const SIMPAN_RINCIAN = 3; // rincian per wilayah disimpan untuk 3 impor terakhir per kegiatan (ringkasan selalu disimpan)
+export function simpanImpor(kegiatanId: number, hasil: ReturnType<typeof uraiTabel>, opsi: { sumber: 'manual' | 'fasih'; namaFile: string; oleh: string }) {
+  const ringkasan = hitungRingkasan(hasil.kolomStatus, hasil.baris);
+  const id = transaksi(() => {
+    const r = db.prepare('INSERT INTO progres_impor (kegiatan_id, sumber, nama_file, kolom_status, ringkasan, jumlah_baris, diimpor_oleh) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(kegiatanId, opsi.sumber, opsi.namaFile.slice(0, 150), JSON.stringify(hasil.kolomStatus), JSON.stringify(ringkasan), hasil.baris.length, opsi.oleh);
+    const idImpor = Number(r.lastInsertRowid);
+    const st = db.prepare(`INSERT INTO progres_baris (impor_id, kode_wilayah, kode_kec, nama_kec, kode_desa, nama_desa, kode_sls, nama_sls, sub_sls, email, nama, peran, total, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    for (const b of hasil.baris) {
+      st.run(idImpor, b.kode_wilayah, b.kode_kec, b.nama_kec, b.kode_desa, b.nama_desa, b.kode_sls, b.nama_sls, b.sub_sls, b.email, b.nama, b.peran, b.total, JSON.stringify(b.status));
+    }
+    // pangkas rincian impor lama (ringkasannya tetap untuk grafik tren)
+    db.prepare(`DELETE FROM progres_baris WHERE impor_id IN (
+      SELECT id FROM progres_impor WHERE kegiatan_id = ? AND id NOT IN (SELECT id FROM progres_impor WHERE kegiatan_id = ? ORDER BY id DESC LIMIT ${SIMPAN_RINCIAN}))`).run(kegiatanId, kegiatanId);
+    return idImpor;
+  });
+  return { id, ringkasan };
+}
+
+/* ================= Administrasi (SPK & BAST) ================= */
+type Adm = { petugas: number; spk: number; bast: number };
+function administrasi(kegiatanIds: number[]): Map<number, Adm> {
+  const hasil = new Map<number, Adm>();
+  if (!kegiatanIds.length) return hasil;
+  const ph = kegiatanIds.map(() => '?').join(',');
+  const rows = db.prepare(`
+    SELECT k.id AS kegiatan_id, COUNT(DISTINCT p.mitra_id) AS petugas,
+      COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM dokumen_terbit d WHERE d.jenis = 'spk' AND d.bulan = COALESCE(k.bulan_kegiatan, k.bulan_honor) AND d.mitra_id = p.mitra_id AND d.kegiatan_id = k.id)
+                          OR EXISTS (SELECT 1 FROM nomor_dokumen n WHERE n.bulan = COALESCE(k.bulan_kegiatan, k.bulan_honor) AND n.mitra_id = p.mitra_id) THEN p.mitra_id END) AS spk,
+      COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM dokumen_terbit d WHERE d.jenis = 'bast' AND d.bulan = COALESCE(k.bulan_kegiatan, k.bulan_honor) AND d.mitra_id = p.mitra_id AND d.kegiatan_id = k.id) THEN p.mitra_id END) AS bast
+    FROM kegiatan k LEFT JOIN penugasan p ON p.kegiatan_id = k.id
+    WHERE k.id IN (${ph}) GROUP BY k.id`).all(...kegiatanIds) as (Adm & { kegiatan_id: number })[];
+  for (const r of rows) hasil.set(r.kegiatan_id, { petugas: r.petugas, spk: r.spk, bast: r.bast });
+  return hasil;
+}
+
+/** Dicatat saat SPK/BAST dibuat (dipanggil dari rute dokumen) */
+export function catatDokumenTerbit(jenis: 'spk' | 'bast', bulan: string, tugas: { mitra_id: number; kegiatan_id: number }[], oleh: string) {
+  const st = db.prepare(`INSERT INTO dokumen_terbit (jenis, bulan, mitra_id, kegiatan_id, oleh) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(jenis, bulan, mitra_id, kegiatan_id) DO UPDATE SET waktu = datetime('now','localtime'), oleh = excluded.oleh`);
+  transaksi(() => { for (const t of tugas) st.run(jenis, bulan, t.mitra_id, t.kegiatan_id, oleh); });
+}
+
+/* ================= Bantuan ================= */
+const imporTerakhir = (kegiatanIds?: number[]) => {
+  const syarat = kegiatanIds?.length ? `WHERE kegiatan_id IN (${kegiatanIds.map(() => '?').join(',')})` : '';
+  return db.prepare(`SELECT * FROM progres_impor WHERE id IN (SELECT MAX(id) FROM progres_impor ${syarat} GROUP BY kegiatan_id)`).all(...(kegiatanIds ?? [])) as {
+    id: number; kegiatan_id: number; sumber: string; nama_file: string; kolom_status: string; ringkasan: string; jumlah_baris: number; diimpor_oleh: string; waktu: string;
+  }[];
+};
+/** RO dari kode MAK: 054.01.GG.2896.BMA.004.005.A.521213 → 2896.BMA.004 */
+const roDariMak = (mak: string | null) => {
+  const b = (mak ?? '').split('.');
+  return b.length >= 6 && /^\d{4}$/.test(b[3]) ? b.slice(3, 6).join('.') : null;
+};
+const idKegiatan = (v: string | undefined) => {
+  const id = Number(v);
+  if (!Number.isInteger(id) || id <= 0) throw new GagalError('Kegiatan tidak valid.', 400);
+  const k = db.prepare('SELECT * FROM kegiatan WHERE id = ? AND dihapus IS NULL').get(id) as Record<string, any> | undefined;
+  if (!k) throw new GagalError('Kegiatan tidak ditemukan.', 404);
+  return k;
+};
+/** Pencocok petugas → data mitra (email dulu, lalu nama). Rekap Fasih sering berisi email sebagai "Nama". */
+function pencocokMitra() {
+  const mitra = db.prepare('SELECT id, nama, email FROM mitra').all() as { id: number; nama: string; email: string | null }[];
+  const lewatEmail = new Map(mitra.filter((m) => m.email).map((m) => [m.email!.toLowerCase().trim(), m]));
+  const lewatNama = new Map(mitra.map((m) => [m.nama.toLowerCase().trim(), m]));
+  return (email: string, nama: string) => (email && lewatEmail.get(email)) || lewatEmail.get(nama.toLowerCase().trim()) || lewatNama.get(nama.toLowerCase().trim()) || null;
+}
+const batasProgres = batasiPengguna('progres', 120, 60e3, 'Terlalu sering memuat data progres. Coba lagi sebentar lagi.');
+
+/* ================= Rute ================= */
+/** Halaman luar: semua kegiatan (tahun terpilih) + progres pendataan & administrasi, untuk dikelompokkan per RO */
+progres.get('/progres', batasProgres, (c) => {
+  const tahun = /^\d{4}$/.test(c.req.query('tahun') ?? '') ? c.req.query('tahun')! : String(new Date().getFullYear());
+  const kegiatan = db.prepare(`SELECT id, nama, singkatan, jenis, tanggal_mulai, tanggal_selesai, bulan_honor, mak, pok_info FROM kegiatan
+    WHERE dihapus IS NULL AND (substr(bulan_honor,1,4) = ? OR substr(tanggal_mulai,1,4) = ? OR substr(tanggal_selesai,1,4) = ?)
+    ORDER BY tanggal_mulai DESC, id DESC`).all(tahun, tahun, tahun) as { id: number; nama: string; mak: string | null; pok_info: string | null; [k: string]: unknown }[];
+  const ids = kegiatan.map((k) => k.id);
+  const impor = new Map(imporTerakhir(ids).map((i) => [i.kegiatan_id, i]));
+  const adm = administrasi(ids);
+  const fasih = new Map((db.prepare('SELECT kegiatan_id, survei, otomatis, terakhir, pesan FROM progres_fasih').all() as { kegiatan_id: number }[]).map((f) => [f.kegiatan_id, f]));
+  return c.json({
+    tahun, fasihAktif: fasihAktif(),
+    kegiatan: kegiatan.map((k) => {
+      const i = impor.get(k.id);
+      const pok = k.pok_info ? JSON.parse(k.pok_info) : null;
+      return {
+        ...k, pok_info: undefined, ro: roDariMak(k.mak ?? pok?.mak ?? null),
+        progres: i ? { id: i.id, waktu: i.waktu, sumber: i.sumber, ...JSON.parse(i.ringkasan) } : null,
+        administrasi: adm.get(k.id) ?? { petugas: 0, spk: 0, bast: 0 },
+        fasih: fasih.get(k.id) ?? null,
+      };
+    }),
+  });
+});
+
+/** Rincian satu kegiatan: status, baris per wilayah/petugas (impor terakhir), riwayat impor, administrasi */
+progres.get('/progres/kegiatan/:id', batasProgres, (c) => {
+  const k = idKegiatan(c.req.param('id'));
+  const riwayat = (db.prepare('SELECT id, waktu, sumber, nama_file, jumlah_baris, diimpor_oleh, ringkasan FROM progres_impor WHERE kegiatan_id = ? ORDER BY id DESC LIMIT 60').all(k.id) as { ringkasan: string }[])
+    .map((r) => ({ ...r, ringkasan: JSON.parse(r.ringkasan) }));
+  const akhir = imporTerakhir([k.id])[0];
+  const kolom: string[] = akhir ? JSON.parse(akhir.kolom_status) : [];
+  const baris = akhir
+    ? (db.prepare('SELECT kode_wilayah, kode_kec, nama_kec, kode_desa, nama_desa, kode_sls, nama_sls, sub_sls, email, nama, peran, total, status FROM progres_baris WHERE impor_id = ?').all(akhir.id) as Record<string, any>[])
+      .map((b) => [b.kode_wilayah, b.kode_kec, b.nama_kec, b.kode_desa, b.nama_desa, b.kode_sls, b.nama_sls, b.sub_sls, b.email, b.nama, b.peran, b.total, JSON.parse(b.status)])
+    : [];
+  // tautkan petugas ke data mitra (lewat email, lalu nama) supaya namanya tampil & profilnya bisa dibuka
+  const cari = pencocokMitra();
+  const petugasMitra: Record<string, { id: number; nama: string }> = {};
+  for (const b of baris) {
+    const kunci = (b[8] as string) || (b[9] as string).toLowerCase().trim();
+    const m = cari(b[8] as string, b[9] as string);
+    if (m) petugasMitra[kunci] = { id: m.id, nama: m.nama };
+  }
+  // administrasi per mitra kegiatan ini (SPK/BAST dibuat per bulan pelaksanaan kegiatan)
+  const bulanSpk = k.bulan_kegiatan || k.bulan_honor;
+  const adm = db.prepare(`
+    SELECT p.mitra_id, m.nama, GROUP_CONCAT(DISTINCT p.peran) AS peran, SUM(p.volume * p.tarif) AS honor,
+      (SELECT MAX(waktu) FROM dokumen_terbit d WHERE d.jenis = 'spk' AND d.bulan = ? AND d.mitra_id = p.mitra_id AND d.kegiatan_id = ?) AS spk,
+      (SELECT 1 FROM nomor_dokumen n WHERE n.bulan = ? AND n.mitra_id = p.mitra_id) AS bernomor,
+      (SELECT MAX(waktu) FROM dokumen_terbit d WHERE d.jenis = 'bast' AND d.bulan = ? AND d.mitra_id = p.mitra_id AND d.kegiatan_id = ?) AS bast
+    FROM penugasan p JOIN mitra m ON m.id = p.mitra_id WHERE p.kegiatan_id = ? GROUP BY p.mitra_id ORDER BY m.nama`)
+    .all(bulanSpk, k.id, bulanSpk, bulanSpk, k.id, k.id) as { spk: string | null; bernomor: number | null }[];
+  const fasih = db.prepare('SELECT survei, periode, otomatis, terakhir, pesan FROM progres_fasih WHERE kegiatan_id = ?').get(k.id) ?? null;
+  return c.json({
+    kegiatan: { id: k.id, nama: k.nama, singkatan: k.singkatan, jenis: k.jenis, tanggal_mulai: k.tanggal_mulai, tanggal_selesai: k.tanggal_selesai, bulan_honor: k.bulan_honor, bulan_spk: bulanSpk, mak: k.mak, satuan: k.satuan },
+    impor: akhir ? { id: akhir.id, waktu: akhir.waktu, sumber: akhir.sumber, nama_file: akhir.nama_file, oleh: akhir.diimpor_oleh, ringkasan: JSON.parse(akhir.ringkasan) } : null,
+    kolom: kolom.map((nama) => ({ nama, kategori: kategoriStatus(nama) })),
+    baris, petugasMitra, riwayat,
+    administrasi: adm.map((a) => ({ ...a, spk: a.spk ?? (a.bernomor ? 'bernomor' : null), bernomor: undefined })),
+    fasih, fasihAktif: fasihAktif(),
+  });
+});
+
+/** Impor manual file rekap (CSV/Excel) untuk satu kegiatan */
+progres.post('/progres/kegiatan/:id/impor', async (c) => {
+  const k = idKegiatan(c.req.param('id'));
+  const form = await c.req.formData().catch(() => null);
+  const f = form?.get('file');
+  if (!(f instanceof File)) throw new GagalError('Pilih file rekap (CSV atau Excel) terlebih dahulu.');
+  if (f.size > 20 * 1024 * 1024) throw new GagalError('Ukuran file maksimal 20 MB.');
+  const tabel = await bacaTabel(await f.arrayBuffer(), f.name, { baris: MAKS_BARIS, kolom: 80 });
+  const hasil = uraiTabel(tabel, satkerAktif()!.kode);
+  const p = c.get('pengguna');
+  const { id, ringkasan } = simpanImpor(k.id, hasil, { sumber: 'manual', namaFile: f.name, oleh: p.nama });
+  catat(p.nama, 'Impor progres kegiatan', `${k.nama} — ${f.name.slice(0, 80)} (${hasil.baris.length} baris)`);
+  return c.json({ ok: true, id, ringkasan, kolom: hasil.kolomStatus, peringatan: hasil.peringatan });
+});
+
+/** Hapus satu impor (mis. salah file). Admin, atau yang mengimpornya. */
+progres.delete('/progres/impor/:id', (c) => {
+  const id = Number(c.req.param('id'));
+  const i = db.prepare('SELECT i.*, k.nama AS kegiatan FROM progres_impor i JOIN kegiatan k ON k.id = i.kegiatan_id WHERE i.id = ?').get(id) as { diimpor_oleh: string; kegiatan: string; waktu: string } | undefined;
+  if (!i) throw new GagalError('Data impor tidak ditemukan.', 404);
+  const p = c.get('pengguna');
+  if (p.peran !== 'admin' && i.diimpor_oleh !== p.nama) throw new GagalError('Hanya admin atau pengimpor yang dapat menghapus data impor ini.', 403);
+  db.prepare('DELETE FROM progres_impor WHERE id = ?').run(id);
+  catat(p.nama, 'Hapus impor progres', `${i.kegiatan} (${i.waktu})`);
+  return c.json({ ok: true });
+});
+
+/** Progres per petugas lintas kegiatan (impor terakhir tiap kegiatan pada tahun terpilih) */
+progres.get('/progres/petugas', batasProgres, (c) => {
+  const tahun = /^\d{4}$/.test(c.req.query('tahun') ?? '') ? c.req.query('tahun')! : String(new Date().getFullYear());
+  const kegiatan = new Map((db.prepare(`SELECT id, nama, singkatan FROM kegiatan WHERE dihapus IS NULL AND (substr(bulan_honor,1,4) = ? OR substr(tanggal_mulai,1,4) = ? OR substr(tanggal_selesai,1,4) = ?)`)
+    .all(tahun, tahun, tahun) as { id: number; nama: string; singkatan: string | null }[]).map((k) => [k.id, k]));
+  const impor = imporTerakhir([...kegiatan.keys()]);
+  const cari = pencocokMitra();
+  type P = { kunci: string; nama: string; email: string; mitra_id: number | null; peran: string[]; total: number; kategori: Record<string, number>; kegiatan: { id: number; nama: string; total: number; kategori: Record<string, number> }[] };
+  const peta = new Map<string, P>();
+  const kosong = () => ({ selesai: 0, terkirim: 0, draf: 0, ditolak: 0, dicabut: 0, lainnya: 0, belum: 0 } as Record<string, number>);
+  for (const i of impor) {
+    const kol: string[] = JSON.parse(i.kolom_status);
+    const kat = kol.map(kategoriStatus);
+    const k = kegiatan.get(i.kegiatan_id)!;
+    const rows = db.prepare('SELECT email, nama, peran, total, status FROM progres_baris WHERE impor_id = ?').all(i.id) as { email: string; nama: string; peran: string; total: number; status: string }[];
+    const perKeg = new Map<string, { id: number; nama: string; total: number; kategori: Record<string, number> }>();
+    for (const r of rows) {
+      const kunci = r.email || r.nama.toLowerCase().trim();
+      const m = peta.has(kunci) ? null : cari(r.email, r.nama);
+      const p = peta.get(kunci) ?? { kunci, nama: m?.nama ?? r.nama, email: r.email, mitra_id: m?.id ?? null, peran: [], total: 0, kategori: kosong(), kegiatan: [] };
+      if (!p.peran.includes(r.peran)) p.peran.push(r.peran);
+      const st: number[] = JSON.parse(r.status);
+      const g = perKeg.get(kunci) ?? { id: k.id, nama: k.singkatan || k.nama, total: 0, kategori: kosong() };
+      let isi = 0;
+      st.forEach((n, x) => { p.kategori[kat[x]] += n; g.kategori[kat[x]] += n; isi += n; });
+      const sisa = Math.max(0, r.total - isi);
+      p.kategori.belum += sisa; g.kategori.belum += sisa;
+      p.total += r.total; g.total += r.total;
+      perKeg.set(kunci, g);
+      peta.set(kunci, p);
+    }
+    for (const [kunci, g] of perKeg) peta.get(kunci)!.kegiatan.push(g);
+  }
+  return c.json({ tahun, petugas: [...peta.values()].sort((a, b) => a.nama.localeCompare(b.nama, 'id')) });
+});
+
+/** Unduh progres kegiatan (Excel), tercatat */
+progres.get('/progres/kegiatan/:id/excel', async (c) => {
+  if (!bolehEkspor(c.get('pengguna'))) throw new GagalError(PESAN_TANPA_IZIN_EKSPOR, 403);
+  const k = idKegiatan(c.req.param('id'));
+  const akhir = imporTerakhir([k.id])[0];
+  if (!akhir) throw new GagalError('Belum ada data progres untuk kegiatan ini.');
+  const kol: string[] = JSON.parse(akhir.kolom_status);
+  const rows = (db.prepare('SELECT * FROM progres_baris WHERE impor_id = ? ORDER BY nama, kode_kec, kode_desa, kode_sls').all(akhir.id) as Record<string, any>[]).map((b) => {
+    const st: number[] = JSON.parse(b.status);
+    const o: Record<string, unknown> = { ...b };
+    kol.forEach((n, i) => { o['s' + i] = st[i]; });
+    const selesai = st.reduce((s, n, i) => s + (['selesai', 'terkirim'].includes(kategoriStatus(kol[i])) ? n : 0), 0);
+    o.persen = b.total ? Math.round((selesai / b.total) * 1000) / 10 : 0;
+    return o;
+  });
+  const buf = await buatExcel('Progres', [
+    { judul: 'Kecamatan', kunci: 'nama_kec', lebar: 18 }, { judul: 'Desa', kunci: 'nama_desa', lebar: 20 }, { judul: 'SLS', kunci: 'nama_sls', lebar: 18 },
+    { judul: 'Sub SLS', kunci: 'sub_sls', lebar: 8 }, { judul: 'Petugas', kunci: 'nama', lebar: 26 }, { judul: 'Email', kunci: 'email', lebar: 26 }, { judul: 'Peran', kunci: 'peran', lebar: 12 },
+    { judul: 'Total', kunci: 'total', lebar: 9 }, ...kol.map((n, i) => ({ judul: n, kunci: 's' + i, lebar: 14 })), { judul: '% terkirim', kunci: 'persen', lebar: 11 },
+  ], rows, `Progres ${k.nama} — data ${akhir.waktu}`);
+  catat(c.get('pengguna').nama, 'Unduh progres kegiatan', `${k.nama} (${rows.length} baris)`);
+  return unduh(c, buf, `Progres ${String(k.nama).slice(0, 60)}.xlsx`);
+});
+
+/** Contoh format file impor manual */
+progres.get('/progres/contoh', (c) => {
+  const isi = [
+    'Kode Wilayah (Utuh);Kode Prov;Nama Prov;Kode Kab/Kota;Nama Kab/Kota;Kode Kec;Nama Kec;Kode Desa;Nama Desa;Kode SLS;Nama SLS;Sub SLS;Email;Nama;Role;Total Penugasan;APPROVED BY PENGAWAS;SUBMITTED BY PENCACAH;DRAFT;REJECTED BY PENGAWAS',
+    `"${satkerAktif()!.kode}010001000100";"${satkerAktif()!.kode.slice(0, 2)}";"PROVINSI";"${satkerAktif()!.kode.slice(2)}";"KABUPATEN";"010";"KECAMATAN A";"001";"DESA B";"0001";"RT 001";"00";"petugas@contoh.id";"Nama Petugas";"Pencacah";"20";"12";"5";"2";"1"`,
+  ].join('\r\n');
+  return unduh(c, new TextEncoder().encode('\uFEFF' + isi), 'Contoh Impor Progres.csv', 'text/csv; charset=utf-8');
+});
+
+/* ---------- Fasih SM (prototipe) ---------- */
+progres.put('/progres/kegiatan/:id/fasih', wajibAdmin, async (c) => {
+  const k = idKegiatan(c.req.param('id'));
+  const b = await c.req.json().catch(() => ({}));
+  const survei = typeof b.survei === 'string' ? b.survei.trim().slice(0, 120) : '';
+  const periode = typeof b.periode === 'string' ? b.periode.trim().slice(0, 60) : '';
+  const otomatis = b.otomatis ? 1 : 0;
+  db.prepare(`INSERT INTO progres_fasih (kegiatan_id, survei, periode, otomatis) VALUES (?, ?, ?, ?)
+    ON CONFLICT(kegiatan_id) DO UPDATE SET survei = excluded.survei, periode = excluded.periode, otomatis = excluded.otomatis`).run(k.id, survei, periode, otomatis);
+  catat(c.get('pengguna').nama, 'Atur tarikan Fasih SM', `${k.nama}: ${survei || '-'}${otomatis ? ' (otomatis)' : ''}`);
+  return c.json({ ok: true });
+});
+
+async function tarikSatuKegiatan(kegiatanId: number, oleh: string) {
+  const f = db.prepare('SELECT survei, periode FROM progres_fasih WHERE kegiatan_id = ?').get(kegiatanId) as { survei: string; periode: string } | undefined;
+  try {
+    const tabel = await tarikDariFasih({ survei: f?.survei ?? '', periode: f?.periode ?? '' });
+    const hasil = uraiTabel(tabel, satkerAktif()!.kode);
+    const r = simpanImpor(kegiatanId, hasil, { sumber: 'fasih', namaFile: `Fasih SM ${f?.survei ?? ''}`, oleh });
+    db.prepare("UPDATE progres_fasih SET terakhir = datetime('now','localtime'), pesan = ? WHERE kegiatan_id = ?").run(`Berhasil: ${hasil.baris.length} baris`, kegiatanId);
+    return r;
+  } catch (e) {
+    db.prepare(`INSERT INTO progres_fasih (kegiatan_id, pesan) VALUES (?, ?) ON CONFLICT(kegiatan_id) DO UPDATE SET pesan = excluded.pesan`).run(kegiatanId, (e as Error).message.slice(0, 300));
+    throw e;
+  }
+}
+progres.post('/progres/kegiatan/:id/fasih/tarik', async (c) => {
+  const k = idKegiatan(c.req.param('id'));
+  const p = c.get('pengguna');
+  const r = await tarikSatuKegiatan(k.id, p.nama);
+  catat(p.nama, 'Tarik progres dari Fasih SM', k.nama);
+  return c.json({ ok: true, ...r });
+});
+
+/** Tugas berkala: tarik otomatis semua kegiatan yang disetel "otomatis" (hanya bila Fasih aktif) */
+export async function tarikFasihOtomatis() {
+  if (!fasihAktif()) return;
+  for (const st of master.prepare("SELECT id, kode, nama, status FROM satker WHERE status = 'aktif'").all() as Satker[]) {
+    await diSatker(st, async () => {
+      const daftar = db.prepare('SELECT f.kegiatan_id FROM progres_fasih f JOIN kegiatan k ON k.id = f.kegiatan_id WHERE f.otomatis = 1 AND k.dihapus IS NULL AND f.survei <> \'\'').all() as { kegiatan_id: number }[];
+      for (const d of daftar) await tarikSatuKegiatan(d.kegiatan_id, 'Tarikan otomatis Fasih SM').catch((e) => console.error(`[fasih ${st.kode}] kegiatan ${d.kegiatan_id}:`, (e as Error).message));
+    });
+  }
+}
