@@ -1,5 +1,5 @@
 /**
- * PROGRES — halaman luar: semua kegiatan tahun terpilih, dikelompokkan per RO, dengan progres pendataan & administrasi.
+ * PROGRES — halaman luar: semua kegiatan tahun terpilih, dikelompokkan per RO. Tanpa ringkasan gabungan: semua progres dibuka per kegiatan.
  * RO kegiatan: dipilih manual → dari kode MAK → (bila belum ada) saran dari nama kegiatan yang tinggal dikonfirmasi.
  * Acuan nama RO: POK TA 2026 (server/data/ro-pok-2026.json). Progres per petugas ada DI DALAM tiap kegiatan.
  * (Nanti: lapisan Kedeputian di atas RO.)
@@ -14,8 +14,8 @@ import { api, queryClient } from '../lib/api';
 import { useAksi, useAnggaranPok, useSaya, useStatusPok } from '../lib/hooks';
 import { Pilihan } from '../components/pemilih';
 import { cocok, rentang, tanggal } from '../lib/format';
-import { fmtPersen, kosongKategori, persenAdministrasi, persenSelesai, persenTerkirim, type KegiatanProgres, type PetaKategori } from '../lib/progres';
-import { BatangKategori, Cincin, JendelaImpor, LegendaKategori } from '../components/Progres';
+import { fmtPersen, persenSelesai, persenTerkirim, type KegiatanProgres } from '../lib/progres';
+import { BatangKategori, Cincin, JendelaImpor } from '../components/Progres';
 import { KepalaHalaman, Kartu, Kerangka, Kosong, KotakCari, Lencana, Tombol, cx } from '../components/ui';
 
 type DataLuar = { tahun: string; fasihAktif: boolean; daftarRo: { kode: string; uraian: string; kegiatan: string }[]; kegiatan: KegiatanProgres[] };
@@ -28,7 +28,7 @@ export function Progres() {
 
   return (
     <div>
-      <KepalaHalaman judul="Progres" sub="Capaian pendataan & administrasi (SPK/BAST) setiap kegiatan per RO. Buka kegiatan untuk melihat wilayah dan petugasnya."
+      <KepalaHalaman judul="Progres" sub="Daftar kegiatan per RO. Buka kegiatan untuk melihat progres pendataan, wilayah, petugas, dan administrasinya."
         aksi={<>
           <div className="flex items-center gap-1 rounded-2xl bg-white p-1 shadow-lembut">
             <button onClick={() => atur('tahun', String(tahun - 1))} className="rounded-xl p-2 text-stone-500 hover:bg-stone-100" aria-label="Tahun sebelumnya"><ChevronLeft className="size-4" /></button>
@@ -70,38 +70,11 @@ function TabKegiatan({ tahun }: { tahun: number }) {
     return [...m.entries()].sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
   }, [daftar]);
 
-  const adaData = (data?.kegiatan ?? []).filter((k) => k.progres);
-  const totalPenugasan = adaData.reduce((s, k) => s + (k.progres?.total ?? 0), 0);
-  const gabung = adaData.reduce((acc, k) => { for (const [kk, n] of Object.entries(k.progres!.kategori)) acc[kk as keyof PetaKategori] += n; return acc; }, kosongKategori());
-  const adm = (data?.kegiatan ?? []).reduce((a, k) => ({ petugas: a.petugas + k.administrasi.petugas, spk: a.spk + k.administrasi.spk, bast: a.bast + k.administrasi.bast }), { petugas: 0, spk: 0, bast: 0 });
-
   if (isLoading) return <div className="grid gap-3 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <Kerangka key={i} className="h-44" />)}</div>;
   if (!data?.kegiatan.length) return <Kosong ikon={<ChartLineUp className="size-7" weight="duotone" />} judul={`Belum ada kegiatan di ${tahun}`} pesan="Tambahkan kegiatan dulu di menu Kegiatan, lalu impor data progresnya di sini." aksi={<Link to="/kegiatan"><Tombol>Ke menu Kegiatan</Tombol></Link>} />;
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 lg:grid-cols-[1.4fr_1fr]">
-        <Kartu className="flex items-center gap-5 p-5">
-          <Cincin persen={persenTerkirim(gabung, totalPenugasan)} ukuran={92} label="terkirim" />
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold text-stone-500">Progres pendataan · {adaData.length} dari {data.kegiatan.length} kegiatan berdata</div>
-            <div className="mt-0.5 text-xl font-extrabold text-stone-900">{totalPenugasan.toLocaleString('id-ID')} <span className="text-sm font-semibold text-stone-400">penugasan · {fmtPersen(persenSelesai(gabung, totalPenugasan))} selesai</span></div>
-            <div className="mt-2"><BatangKategori kategori={gabung} total={totalPenugasan} tebal /></div>
-            <div className="mt-2"><LegendaKategori kategori={gabung} total={totalPenugasan} ringkas /></div>
-          </div>
-        </Kartu>
-        <Kartu className="flex items-center gap-5 p-5">
-          <Cincin persen={persenAdministrasi(adm)} ukuran={92} warna="stroke-violet-500" label="administrasi" />
-          <div className="min-w-0 flex-1 text-sm">
-            <div className="font-semibold text-stone-500">Progres administrasi (mitra kegiatan)</div>
-            <div className="mt-2 space-y-2">
-              <BarisAdm label="SPK dibuat" n={adm.spk} dari={adm.petugas} />
-              <BarisAdm label="BAST dibuat" n={adm.bast} dari={adm.petugas} />
-            </div>
-          </div>
-        </Kartu>
-      </div>
-
       <div className="flex flex-wrap items-center gap-2">
         <KotakCari nilai={cari} ubah={setCari} placeholder="Cari kegiatan atau kode MAK…" className="min-w-0 flex-1 sm:max-w-sm" />
         {data.fasihAktif ? <Lencana warna="hijau" titik>Fasih SM otomatis aktif</Lencana> : <Lencana warna="abu"><CloudArrowDown className="size-3.5" />Fasih SM otomatis: prototipe</Lencana>}
@@ -109,9 +82,6 @@ function TabKegiatan({ tahun }: { tahun: number }) {
 
       {kelompok.map(([ro, isi]) => {
         const tertutup = tutupRo.has(ro);
-        const sub = isi.filter((k) => k.progres);
-        const subTotal = sub.reduce((s, k) => s + k.progres!.total, 0);
-        const subKat = sub.reduce((acc, k) => { for (const [kk, n] of Object.entries(k.progres!.kategori)) acc[kk as keyof PetaKategori] += n; return acc; }, kosongKategori());
         return (
           <section key={ro || 'tanpa'}>
             <button type="button" onClick={() => setTutupRo((s) => { const n = new Set(s); if (n.has(ro)) n.delete(ro); else n.add(ro); return n; })}
@@ -122,7 +92,7 @@ function TabKegiatan({ tahun }: { tahun: number }) {
                 <span className="block truncate text-sm font-bold text-stone-800">{ro ? judulRo(namaRo.get(ro)?.uraian ?? 'Rincian Output') : 'Belum dikelompokkan — pilih RO pada kartu kegiatan'}</span>
                 {ro && namaRo.get(ro)?.kegiatan && <span className="block truncate text-xs text-stone-400">{namaRo.get(ro)!.kegiatan}</span>}
               </span>
-              <span className="hidden text-xs text-stone-400 sm:inline">{isi.length} kegiatan{subTotal ? ` · ${fmtPersen(persenTerkirim(subKat, subTotal))} terkirim` : ''}</span>
+              <span className="hidden text-xs text-stone-400 sm:inline">{isi.length} kegiatan</span>
             </button>
             <AnimatePresence initial={false}>
               {!tertutup && (
@@ -138,15 +108,6 @@ function TabKegiatan({ tahun }: { tahun: number }) {
         );
       })}
       <JendelaImpor kegiatan={impor} tutup={() => setImpor(null)} />
-    </div>
-  );
-}
-
-function BarisAdm({ label, n, dari }: { label: string; n: number; dari: number }) {
-  return (
-    <div>
-      <div className="flex justify-between text-xs"><span className="text-stone-500">{label}</span><b className="text-stone-800">{n} / {dari} mitra</b></div>
-      <div className="mt-1 h-2 overflow-hidden rounded-full bg-stone-100"><motion.div className="h-full rounded-full bg-violet-500" initial={{ width: 0 }} animate={{ width: `${dari ? (n / dari) * 100 : 0}%` }} transition={{ duration: 0.7 }} /></div>
     </div>
   );
 }

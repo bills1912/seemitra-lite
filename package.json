@@ -1,6 +1,6 @@
 {
   "name": "seemitra-lite",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
   "type": "module",
   "description": "Seemitra Lite — administrasi kegiatan mitra statistik (penugasan, honor, SPK & BAST)",
