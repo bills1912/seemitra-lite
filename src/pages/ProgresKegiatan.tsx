@@ -56,6 +56,16 @@ export function ProgresKegiatan() {
         <div className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight text-stone-900 sm:text-[28px]">{k.nama}</h1>
           <p className="mt-1 text-[15px] text-stone-500">{k.jenis} · {rentang(k.tanggal_mulai, k.tanggal_selesai)}{k.mak ? <> · <span className="font-mono text-sm">{k.mak}</span></> : ''}</p>
+          {d.seri.length > 1 && (
+            <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Periode">
+              {d.seri.map((s) => (
+                <Link key={s.id} to={`/progres/${s.id}`} replace
+                  className={s.id === k.id ? 'rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-bold text-white' : 'rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-stone-500 shadow-lembut hover:text-brand-700'}>
+                  {s.periode}
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to={`/kegiatan/${k.id}`}><Tombol varian="kedua">Detail kegiatan</Tombol></Link>

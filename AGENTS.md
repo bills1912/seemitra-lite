@@ -38,6 +38,7 @@ Progres kegiatan & petugas (`server/routes/progres.ts`, `server/fasih.ts`, `src/
 - Kolom dikenali dari judul (`PETA`); kolom angka lain = status apa adanya → dikelompokkan `kategoriStatus()` (selesai/terkirim/draf/ditolak/dicabut/lainnya; sisa = belum). File wajib wilayah satker sendiri.
 - `progres_impor` (ringkasan disimpan selamanya untuk tren) + `progres_baris` (rincian, hanya 3 impor terakhir per kegiatan). Administrasi = `dokumen_terbit` (dicatat saat SPK/BAST dibuat; per bulan pelaksanaan `bulan_kegiatan`).
 - Halaman depan Progres dikelompokkan per RO. Urutan RO: `kegiatan.ro` (diatur manual) → dari kode MAK → `saranRo()` (tebakan dari nama kegiatan, harus dikonfirmasi lewat tombol Pakai). Acuan RO = `server/data/ro-pok-2026.json` (dari POK 2026; `alias` = singkatan survei seperti susenas, spkrt). Nanti akan ditambah lapisan Kedeputian di atas RO.
+- Kegiatan berulang = satu kartu Progres: digabung lewat `seri_id` (dibuat dengan pola berulang, `selang` 1/2/3/6 bulan) atau nama sama tanpa penanda periode (`namaTanpaPeriode`, mis. "Sakernas Triwulan I/II"). Label periode dari `labelPeriode()`. Halaman depan tanpa ringkasan gabungan; 6 kartu per halaman.
 - Progres per petugas hanya ada di dalam detail kegiatan (tab Per petugas), bukan menu/tab terpisah.
 
 Struktur: `server/` (API Hono + SQLite), `src/pages/` (halaman React), `src/components/ui.tsx` (komponen dasar), `templates/` (template Word bawaan).

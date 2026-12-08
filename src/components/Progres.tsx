@@ -52,19 +52,20 @@ export function LegendaKategori({ kategori, total, onPilih, aktif, ringkas }: {
 
 /** Cincin persen */
 export function Cincin({ persen, ukuran = 76, warna = 'stroke-brand-500', label }: { persen: number; ukuran?: number; warna?: string; label?: string }) {
-  const r = ukuran / 2 - 7;
+  const tebal = ukuran < 70 ? 5 : 7;
+  const r = ukuran / 2 - tebal;
   const keliling = 2 * Math.PI * r;
   const p = Math.max(0, Math.min(100, persen));
   return (
     <div className="relative shrink-0" style={{ width: ukuran, height: ukuran }}>
       <svg width={ukuran} height={ukuran} className="-rotate-90">
-        <circle cx={ukuran / 2} cy={ukuran / 2} r={r} strokeWidth={7} className="fill-none stroke-stone-100" />
-        <motion.circle cx={ukuran / 2} cy={ukuran / 2} r={r} strokeWidth={7} strokeLinecap="round" className={cx('fill-none', warna)}
+        <circle cx={ukuran / 2} cy={ukuran / 2} r={r} strokeWidth={tebal} className="fill-none stroke-stone-100" />
+        <motion.circle cx={ukuran / 2} cy={ukuran / 2} r={r} strokeWidth={tebal} strokeLinecap="round" className={cx('fill-none', warna)}
           strokeDasharray={keliling} initial={{ strokeDashoffset: keliling }} animate={{ strokeDashoffset: keliling * (1 - p / 100) }} transition={{ duration: 0.9, ease: 'easeOut' }} />
       </svg>
       <div className="absolute inset-0 grid place-items-center text-center leading-tight">
         <div>
-          <div className="text-[15px] font-extrabold text-stone-900">{fmtPersen(p)}</div>
+          <div className="font-extrabold tracking-tight text-stone-900" style={{ fontSize: Math.min(15, Math.round(ukuran * 0.19)) }}>{fmtPersen(p)}</div>
           {label && <div className="text-[10px] font-semibold text-stone-400">{label}</div>}
         </div>
       </div>

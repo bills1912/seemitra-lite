@@ -23,6 +23,9 @@ export type Ringkasan = { total: number; status: Record<string, number>; kategor
 export type Administrasi = { petugas: number; spk: number; bast: number };
 export type KegiatanProgres = {
   id: number; nama: string; singkatan: string | null; jenis: string; tanggal_mulai: string; tanggal_selesai: string; bulan_honor: string; mak: string | null;
+  bulan_kegiatan: string | null; seri_id: number | null;
+  /** kunci kegiatan berulang (bulanan/2 bulanan/triwulanan/semesteran) → digabung jadi satu kartu */
+  seri: string | null; namaSeri: string; periode: string;
   ro: string | null;
   /** asal RO: dipilih manual, dari kode MAK, atau belum ada */
   roSumber: 'manual' | 'mak' | null;
@@ -40,6 +43,8 @@ export type Baris = {
   email: string; nama: string; peran: string; total: number; status: number[]; kunci: string; kategori: PetaKategori;
 };
 export type DetailProgres = {
+  /** periode lain dari kegiatan berulang yang sama (kosong bila kegiatan biasa) */
+  seri: { id: number; periode: string }[]; namaSeri: string | null;
   kegiatan: { id: number; nama: string; singkatan: string | null; jenis: string; tanggal_mulai: string; tanggal_selesai: string; bulan_honor: string; bulan_spk: string; mak: string | null; satuan: string };
   impor: { id: number; waktu: string; sumber: string; nama_file: string; oleh: string; ringkasan: Ringkasan } | null;
   kolom: { nama: string; kategori: Kategori }[];

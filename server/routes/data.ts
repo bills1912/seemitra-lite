@@ -297,8 +297,11 @@ function jadwalBulanan(b: Record<string, unknown>) {
   const jeda = b.jeda_bayar === undefined || b.jeda_bayar === null || b.jeda_bayar === '' ? ambilPengaturan().jeda_pembayaran : Number(b.jeda_bayar);
   if (!(tahun >= 2000 && tahun <= 2100)) throw new GagalError('Tahun kegiatan bulanan tidak valid.');
   if (!(dari >= 1 && sampai <= 12 && dari <= sampai)) throw new GagalError('Rentang bulan tidak valid.');
+  // selang: 1 = tiap bulan, 2 = dua bulanan, 3 = triwulanan, 6 = semesteran
+  const selang = Number(b.selang ?? 1);
+  if (![1, 2, 3, 6].includes(selang)) throw new GagalError('Selang kegiatan berulang tidak valid.');
   const hasil: { tanggal_mulai: string; tanggal_selesai: string; bulan_honor: string }[] = [];
-  for (let m = dari; m <= sampai; m++) {
+  for (let m = dari; m <= sampai; m += selang) {
     const akhir = new Date(Date.UTC(tahun, m, 0)).getUTCDate();
     const bln = `${tahun}-${String(m).padStart(2, '0')}`;
     const mulai = `${bln}-${String(Math.min(hariMulai, akhir)).padStart(2, '0')}`;
@@ -389,7 +392,7 @@ data.post('/kegiatan', async (c) => {
       db.prepare(`UPDATE kegiatan SET seri_id = ? WHERE id IN (${hasil.map(() => '?').join(',')})`).run(hasil[0], ...hasil);
       return hasil;
     });
-    catat(c.get('pengguna').nama, 'Tambah kegiatan bulanan', `${b.nama} (${ids.length} bulan, ${b.tahun})`);
+    catat(c.get('pengguna').nama, 'Tambah kegiatan berulang', `${b.nama} (${ids.length} periode, ${b.tahun})`);
     // arahkan ke bulan yang sedang berjalan bila ada, jika tidak ke bulan pertama
     const bulanIni = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7);
     const idx = jadwal.findIndex((j) => j.tanggal_selesai.startsWith(bulanIni));

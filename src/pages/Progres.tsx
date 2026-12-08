@@ -4,7 +4,7 @@
  * Acuan nama RO: POK TA 2026 (server/data/ro-pok-2026.json). Progres per petugas ada DI DALAM tiap kegiatan.
  * (Nanti: lapisan Kedeputian di atas RO.)
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
@@ -16,7 +16,7 @@ import { Pilihan } from '../components/pemilih';
 import { cocok, rentang, tanggal } from '../lib/format';
 import { fmtPersen, persenSelesai, persenTerkirim, type KegiatanProgres } from '../lib/progres';
 import { BatangKategori, Cincin, JendelaImpor } from '../components/Progres';
-import { KepalaHalaman, Kartu, Kerangka, Kosong, KotakCari, Lencana, Tombol, cx } from '../components/ui';
+import { KepalaHalaman, Kartu, Kerangka, Kosong, KotakCari, Lencana, Paginasi, Tombol, cx } from '../components/ui';
 
 type DataLuar = { tahun: string; fasihAktif: boolean; daftarRo: { kode: string; uraian: string; kegiatan: string }[]; kegiatan: KegiatanProgres[] };
 
@@ -62,13 +62,27 @@ function TabKegiatan({ tahun }: { tahun: number }) {
   const [tutupRo, setTutupRo] = useState<Set<string>>(new Set());
   const bolehImpor = saya?.pengguna?.peran !== 'pengamat';
 
-  const daftar = (data?.kegiatan ?? []).filter((k) => !cari || cocok(`${k.nama} ${k.singkatan ?? ''} ${k.mak ?? ''}`, cari));
-  const kelompok = useMemo(() => {
+  const [halaman, setHalaman] = useState(1);
+
+  // satu "unit" = satu kartu: kegiatan biasa, atau semua periode kegiatan berulang (urut periode)
+  const unit = useMemo(() => {
     const m = new Map<string, KegiatanProgres[]>();
-    for (const k of daftar) { const r = k.ro ?? ''; m.set(r, [...(m.get(r) ?? []), k]); }
-    // "belum dikelompokkan" tampil paling atas supaya segera diberi RO
-    return [...m.entries()].sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
-  }, [daftar]);
+    for (const k of data?.kegiatan ?? []) { const kunci = k.seri ?? `k${k.id}`; m.set(kunci, [...(m.get(kunci) ?? []), k]); }
+    return [...m.entries()].map(([kunci, anggota]) => {
+      anggota.sort((a, b) => a.tanggal_mulai.localeCompare(b.tanggal_mulai) || a.id - b.id);
+      return { kunci, anggota, ro: anggota.find((k) => k.ro)?.ro ?? '' };
+    });
+  }, [data]);
+  const tersaring = unit.filter((u) => !cari || u.anggota.some((k) => cocok(`${k.nama} ${k.singkatan ?? ''} ${k.mak ?? ''}`, cari)));
+  // urutan: "belum ada RO" paling atas (supaya segera diberi RO), lalu kode RO; kartu dipaginasi PER_HALAMAN
+  const urut = [...tersaring].sort((a, b) => (a.ro === b.ro ? 0 : a.ro === '' ? -1 : b.ro === '' ? 1 : a.ro.localeCompare(b.ro)));
+  const jumlahHal = Math.max(1, Math.ceil(urut.length / PER_HALAMAN));
+  const hal = Math.min(halaman, jumlahHal);
+  const isiHal = urut.slice((hal - 1) * PER_HALAMAN, hal * PER_HALAMAN);
+  const kelompok: [string, typeof isiHal][] = [];
+  for (const u of isiHal) { const g = kelompok.at(-1); if (g && g[0] === u.ro) g[1].push(u); else kelompok.push([u.ro, [u]]); }
+  const jumlahPerRo = new Map<string, number>();
+  for (const u of tersaring) jumlahPerRo.set(u.ro, (jumlahPerRo.get(u.ro) ?? 0) + 1);
 
   if (isLoading) return <div className="grid gap-3 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <Kerangka key={i} className="h-44" />)}</div>;
   if (!data?.kegiatan.length) return <Kosong ikon={<ChartLineUp className="size-7" weight="duotone" />} judul={`Belum ada kegiatan di ${tahun}`} pesan="Tambahkan kegiatan dulu di menu Kegiatan, lalu impor data progresnya di sini." aksi={<Link to="/kegiatan"><Tombol>Ke menu Kegiatan</Tombol></Link>} />;
@@ -76,7 +90,7 @@ function TabKegiatan({ tahun }: { tahun: number }) {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
-        <KotakCari nilai={cari} ubah={setCari} placeholder="Cari kegiatan atau kode MAK…" className="min-w-0 flex-1 sm:max-w-sm" />
+        <KotakCari nilai={cari} ubah={(v) => { setCari(v); setHalaman(1); }} placeholder="Cari kegiatan atau kode MAK…" className="w-full min-w-0 sm:w-auto sm:max-w-sm sm:flex-1" />
         {data.fasihAktif ? <Lencana warna="hijau" titik>Fasih SM otomatis aktif</Lencana> : <Lencana warna="abu"><CloudArrowDown className="size-3.5" />Fasih SM otomatis: prototipe</Lencana>}
       </div>
 
@@ -92,14 +106,17 @@ function TabKegiatan({ tahun }: { tahun: number }) {
                 <span className="block truncate text-sm font-bold text-stone-800">{ro ? judulRo(namaRo.get(ro)?.uraian ?? 'Rincian Output') : 'Belum dikelompokkan — pilih RO pada kartu kegiatan'}</span>
                 {ro && namaRo.get(ro)?.kegiatan && <span className="block truncate text-xs text-stone-400">{namaRo.get(ro)!.kegiatan}</span>}
               </span>
-              <span className="hidden text-xs text-stone-400 sm:inline">{isi.length} kegiatan</span>
+              <span className="hidden text-xs text-stone-400 sm:inline">{jumlahPerRo.get(ro)} kegiatan</span>
             </button>
             <AnimatePresence initial={false}>
               {!tertutup && (
                 <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
                   <div className="grid gap-3 pb-2 md:grid-cols-2">
-                    {isi.map((k, i) => <KartuKegiatan key={k.id} k={k} urut={i} bolehImpor={bolehImpor} impor={() => setImpor({ id: k.id, nama: k.nama })}
-                      opsiRo={opsiRo} namaRo={namaRo} aturRo={(ro) => aturRo.mutate({ id: k.id, ro })} />)}
+                    {isi.map((u, i) => u.anggota.length > 1
+                      ? <KartuSeri key={u.kunci} anggota={u.anggota} urut={i} bolehImpor={bolehImpor} impor={(k) => setImpor({ id: k.id, nama: k.nama })}
+                          opsiRo={opsiRo} namaRo={namaRo} aturRo={(ro) => u.anggota.forEach((k) => aturRo.mutate({ id: k.id, ro }))} />
+                      : <KartuKegiatan key={u.kunci} k={u.anggota[0]} urut={i} bolehImpor={bolehImpor} impor={() => setImpor({ id: u.anggota[0].id, nama: u.anggota[0].nama })}
+                          opsiRo={opsiRo} namaRo={namaRo} aturRo={(ro) => aturRo.mutate({ id: u.anggota[0].id, ro })} />)}
                   </div>
                 </motion.div>
               )}
@@ -107,8 +124,56 @@ function TabKegiatan({ tahun }: { tahun: number }) {
           </section>
         );
       })}
+      {!tersaring.length && <p className="py-10 text-center text-sm text-stone-400">Tidak ada kegiatan yang cocok.</p>}
+      <Paginasi halaman={hal} total={urut.length} perHalaman={PER_HALAMAN} ubah={(h) => { setHalaman(h); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
       <JendelaImpor kegiatan={impor} tutup={() => setImpor(null)} />
     </div>
+  );
+}
+
+const PER_HALAMAN = 6;
+const JENIS_SELANG: Record<number, string> = { 1: 'Bulanan', 2: '2 bulanan', 3: 'Triwulanan', 6: 'Semesteran' };
+
+/** Kegiatan berulang: satu kartu, di dalamnya pilihan periode (bulan / triwulan / …) */
+function KartuSeri({ anggota, ...lain }: { anggota: KegiatanProgres[]; urut: number; bolehImpor: boolean; impor: (k: KegiatanProgres) => void;
+  opsiRo: { nilai: string; label: string }[]; namaRo: Map<string, { uraian: string }>; aturRo: (ro: string | null) => void }) {
+  const awal = useMemo(() => {
+    const kini = new Date().toISOString().slice(0, 10);
+    let i = anggota.findLastIndex((k) => k.progres);
+    if (i < 0) i = anggota.findIndex((k) => k.tanggal_mulai <= kini && kini <= k.tanggal_selesai);
+    if (i < 0) i = anggota.findIndex((k) => k.tanggal_mulai > kini);
+    return i < 0 ? anggota.length - 1 : i;
+  }, [anggota]);
+  const [pilih, setPilih] = useState<number | null>(null);
+  const k = anggota[Math.min(pilih ?? awal, anggota.length - 1)];
+  // selang antar periode → jenis seri
+  const bln = anggota.map((a) => Number((a.bulan_kegiatan ?? a.tanggal_selesai).slice(0, 4)) * 12 + Number((a.bulan_kegiatan ?? a.tanggal_selesai).slice(5, 7)));
+  const selang = bln.length > 1 ? Math.round((bln.at(-1)! - bln[0]) / (bln.length - 1)) : 1;
+  const berdata = anggota.filter((a) => a.progres).length;
+  return (
+    <KartuKegiatan {...lain} k={k} impor={() => lain.impor(k)}
+      judul={anggota[0].namaSeri}
+      sub={<>{JENIS_SELANG[selang] ?? 'Berulang'} · {anggota.length} periode · {berdata} berdata · <b className="text-stone-600">{k.periode}</b>: {rentang(k.tanggal_mulai, k.tanggal_selesai)}</>}
+      sisipan={
+        <div className={cx('mt-3 grid gap-1', anggota.length > 6 ? 'grid-cols-6 sm:grid-cols-12' : '')}
+          style={anggota.length > 6 ? undefined : { gridTemplateColumns: `repeat(${anggota.length}, minmax(0, 1fr))` }} onClick={(e) => e.stopPropagation()}>
+          {anggota.map((a, i) => {
+            const p = a.progres;
+            const persen = p ? persenTerkirim(p.kategori, p.total) : null;
+            const aktif = a.id === k.id;
+            return (
+              <button key={a.id} type="button" onClick={() => setPilih(i)} title={`${a.nama}${persen !== null ? ` · ${fmtPersen(persen)} terkirim` : ' · belum ada data'}`}
+                className={cx('flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 pb-1.5 pt-1 text-[11px] font-semibold transition',
+                  aktif ? 'bg-brand-600 text-white' : 'bg-stone-50 text-stone-500 hover:bg-stone-100')}>
+                {a.periode}
+                <span className={cx('h-1 w-full overflow-hidden rounded-full', aktif ? 'bg-white/30' : 'bg-stone-200')}>
+                  <span className={cx('block h-full rounded-full', aktif ? 'bg-white' : 'bg-brand-500')} style={{ width: `${persen ?? 0}%` }} />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      } />
   );
 }
 
@@ -118,8 +183,8 @@ const judulRo = (u: string) => {
   return t === t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s/(-])\S/g, (m) => m.toUpperCase()).replace(/\b(Dan|Di|Ke)\b/g, (m) => m.toLowerCase()) : t;
 };
 
-function KartuKegiatan({ k, urut, bolehImpor, impor, opsiRo, namaRo, aturRo }: {
-  k: KegiatanProgres; urut: number; bolehImpor: boolean; impor: () => void;
+function KartuKegiatan({ k, urut, bolehImpor, impor, opsiRo, namaRo, aturRo, judul, sub, sisipan }: {
+  k: KegiatanProgres; urut: number; bolehImpor: boolean; impor: () => void; judul?: string; sub?: ReactNode; sisipan?: ReactNode;
   opsiRo: { nilai: string; label: string }[]; namaRo: Map<string, { uraian: string }>; aturRo: (ro: string | null) => void;
 }) {
   const navigasi = useNavigate();
@@ -130,11 +195,12 @@ function KartuKegiatan({ k, urut, bolehImpor, impor, opsiRo, namaRo, aturRo }: {
       className="group cursor-pointer p-4 transition hover:shadow-lg" onClick={() => navigasi(`/progres/${k.id}`)}>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="truncate font-bold text-stone-900 group-hover:text-brand-700">{k.nama}</h3>
-          <p className="truncate text-xs text-stone-400">{k.jenis} · {rentang(k.tanggal_mulai, k.tanggal_selesai)}{k.mak ? ` · ${k.mak}` : ''}</p>
+          <h3 className="truncate font-bold text-stone-900 group-hover:text-brand-700">{judul ?? k.nama}</h3>
+          <p className="truncate text-xs text-stone-400">{sub ?? <>{k.jenis} · {rentang(k.tanggal_mulai, k.tanggal_selesai)}{k.mak ? ` · ${k.mak}` : ''}</>}</p>
         </div>
         {p && <Cincin persen={persenTerkirim(p.kategori, p.total)} ukuran={56} />}
       </div>
+      {sisipan}
       {p ? (
         <div className="mt-3 space-y-2">
           <BatangKategori kategori={p.kategori} total={p.total} />

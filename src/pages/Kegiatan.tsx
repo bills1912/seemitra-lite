@@ -216,7 +216,7 @@ export function HalamanKegiatan() {
 }
 
 /* ---------------------------- Formulir kegiatan ---------------------------- */
-type IsiForm = Partial<Kegiatan> & { pola?: 'sekali' | 'bulanan'; tahun?: number; bulan_dari?: number; bulan_sampai?: number; hari_mulai?: number; hari_selesai?: number; jeda_bayar?: number };
+type IsiForm = Partial<Kegiatan> & { pola?: 'sekali' | 'bulanan'; tahun?: number; bulan_dari?: number; bulan_sampai?: number; hari_mulai?: number; hari_selesai?: number; jeda_bayar?: number; selang?: number };
 
 export function FormKegiatan({ data, tutup, setelahBaru }: { data: Partial<Kegiatan> | null; tutup: () => void; setelahBaru?: (id: number) => void }) {
   const { data: atur } = usePengaturan();
@@ -265,15 +265,15 @@ export function FormKegiatan({ data, tutup, setelahBaru }: { data: Partial<Kegia
 
   return (
     <Jendela buka={!!data} tutup={tutup} lebar="max-w-2xl" judul={edit ? `Ubah kegiatan${data?.seri_id ? ` · ${labelBulan(data.bulan_kegiatan)}` : ''}` : 'Tambah kegiatan'}
-      kaki={<><Tombol varian="kedua" onClick={tutup}>Batal</Tombol><Tombol memuat={simpan.isPending} onClick={() => simpan.mutate(f)}>{bulanan ? `Buat ${Math.max(0, (f.bulan_sampai ?? 12) - (f.bulan_dari ?? 1) + 1)} kegiatan bulanan` : 'Simpan'}</Tombol></>}>
+      kaki={<><Tombol varian="kedua" onClick={tutup}>Batal</Tombol><Tombol memuat={simpan.isPending} onClick={() => simpan.mutate(f)}>{bulanan ? `Buat ${Math.max(0, Math.ceil(((f.bulan_sampai ?? 12) - (f.bulan_dari ?? 1) + 1) / (f.selang ?? 1)))} kegiatan berulang` : 'Simpan'}</Tombol></>}>
       <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); simpan.mutate(f); }}>
         {!edit && (
           <div className="sm:col-span-2">
             <Segmen id="pola" nilai={f.pola ?? 'sekali'} ubah={(v) => setF({ ...f, pola: v })} opsi={[
               { nilai: 'sekali', label: <><CalendarDays className="size-4" /> Kegiatan sekali</> },
-              { nilai: 'bulanan', label: <><Repeat className="size-4" /> Bulanan sepanjang tahun</> },
+              { nilai: 'bulanan', label: <><Repeat className="size-4" /> Berulang sepanjang tahun</> },
             ]} />
-            {bulanan && <p className="mt-2 text-xs text-stone-500">Dibuat satu kegiatan untuk setiap bulan, masing-masing dengan petugasnya sendiri. SPK & BAST tetap dibuat per bulan, digabung dengan kegiatan lain di bulan yang sama.</p>}
+            {bulanan && <p className="mt-2 text-xs text-stone-500">Dibuat satu kegiatan untuk setiap periode (bulanan, 2 bulanan, triwulanan, atau semesteran), masing-masing dengan petugasnya sendiri. SPK & BAST tetap dibuat per bulan, digabung dengan kegiatan lain di bulan yang sama.</p>}
           </div>
         )}
         <Kolom label="Nama kegiatan" wajib className="sm:col-span-2" petunjuk="Nama ini tercetak di SPK & BAST.">
@@ -286,6 +286,11 @@ export function FormKegiatan({ data, tutup, setelahBaru }: { data: Partial<Kegia
 
         {bulanan ? (
           <div className="grid gap-4 rounded-2xl border border-sky-200 bg-sky-50/50 p-4 sm:col-span-2 sm:grid-cols-4">
+            <Kolom label="Setiap" className="sm:col-span-4">
+              <Segmen id="selang" nilai={String(f.selang ?? 1)} ubah={(v) => setF({ ...f, selang: Number(v) })} opsi={[
+                { nilai: '1', label: 'Bulan' }, { nilai: '2', label: '2 bulan' }, { nilai: '3', label: 'Triwulan' }, { nilai: '6', label: 'Semester' },
+              ]} />
+            </Kolom>
             <Kolom label="Tahun"><Pilihan nilai={String(f.tahun)} ubah={(v) => setF({ ...f, tahun: Number(v) })} opsi={tahunPilihan} /></Kolom>
             <Kolom label="Dari bulan"><Pilihan nilai={String(f.bulan_dari)} ubah={(v) => setF({ ...f, bulan_dari: Number(v), bulan_sampai: Math.max(Number(v), f.bulan_sampai ?? 12) })} opsi={opsiBulan} /></Kolom>
             <Kolom label="Sampai bulan"><Pilihan nilai={String(f.bulan_sampai)} ubah={(v) => setF({ ...f, bulan_sampai: Number(v) })} opsi={opsiBulan.filter((o) => Number(o.nilai) >= (f.bulan_dari ?? 1))} /></Kolom>

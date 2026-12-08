@@ -285,15 +285,46 @@ export function saranRo(nama: string): { kode: string; alasan: string } | null {
 
 /* ================= Rute ================= */
 /** Halaman luar: semua kegiatan (tahun terpilih) + progres pendataan & administrasi, untuk dikelompokkan per RO */
+/* ---- kegiatan berulang: penanda periode pada nama ---- */
+const BULAN_PENUH = ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember'];
+const BULAN_PENDEK = ['jan', 'feb', 'mar', 'apr', 'mei', 'jun', 'jul', 'agu', 'sep', 'okt', 'nov', 'des'];
+const ROMAWI: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6 };
+const POLA_PERIODE = new RegExp(String.raw`\b(?:(?:triwulan|tw|subround|sr|semester|smt|periode|gelombang|tahap)\s*-?\s*(?:[ivx]+|\d)|(?:${BULAN_PENUH.join('|')}|agustus|okt|nop|nov|des|jan|feb|mar|apr|jun|jul|agu|agt|sep|sept)\b)`, 'gi');
+/** Nama tampilan seri: nama asli tanpa penanda periode/tahun (huruf besar-kecil dipertahankan) */
+export const namaSeri = (nama: string) => nama.replace(POLA_PERIODE, ' ').replace(/\b20\d\d\b/g, ' ').replace(/\s*[-–,(]\s*[)]?\s*$/g, '').replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim() || nama;
+export const namaTanpaPeriode = (nama: string) =>
+  nama.toLowerCase().replace(POLA_PERIODE, ' ').replace(/\b20\d\d\b/g, ' ').replace(/[()\-–,.]/g, ' ').replace(/\s+/g, ' ').trim();
+/** Label pendek periode: dari nama ("Triwulan II" → "TW II") atau dari bulan kegiatan ("2026-03" → "Mar") */
+export function labelPeriode(nama: string, bulan: string) {
+  const n = nama.toLowerCase();
+  const tw = /\b(?:triwulan|tw)\s*-?\s*([ivx]+|\d)\b/.exec(n);
+  if (tw) return `TW ${/\d/.test(tw[1]) ? ['', 'I', 'II', 'III', 'IV'][Number(tw[1])] ?? tw[1] : tw[1].toUpperCase()}`;
+  const sr = /\b(?:subround|sr)\s*-?\s*([ivx]+|\d)\b/.exec(n);
+  if (sr) return `SR ${/\d/.test(sr[1]) ? sr[1] : ROMAWI[sr[1]] ?? sr[1].toUpperCase()}`;
+  const sm = /\b(?:semester|smt)\s*-?\s*([ivx]+|\d)\b/.exec(n);
+  if (sm) return `Smt ${/\d/.test(sm[1]) ? sm[1] : ROMAWI[sm[1]] ?? sm[1].toUpperCase()}`;
+  const dariNama = BULAN_PENUH.findIndex((b) => new RegExp(`\\b${b}\\b`).test(n));
+  const m = dariNama >= 0 ? dariNama + 1 : Number(bulan.slice(5, 7));
+  return m >= 1 && m <= 12 ? BULAN_PENDEK[m - 1][0].toUpperCase() + BULAN_PENDEK[m - 1].slice(1) : bulan;
+}
+
 progres.get('/progres', batasProgres, (c) => {
   const tahun = /^\d{4}$/.test(c.req.query('tahun') ?? '') ? c.req.query('tahun')! : String(new Date().getFullYear());
-  const kegiatan = db.prepare(`SELECT id, nama, singkatan, jenis, tanggal_mulai, tanggal_selesai, bulan_honor, mak, pok_info, ro FROM kegiatan
+  const kegiatan = db.prepare(`SELECT id, nama, singkatan, jenis, tanggal_mulai, tanggal_selesai, bulan_honor, bulan_kegiatan, seri_id, mak, pok_info, ro FROM kegiatan
     WHERE dihapus IS NULL AND (substr(bulan_honor,1,4) = ? OR substr(tanggal_mulai,1,4) = ? OR substr(tanggal_selesai,1,4) = ?)
-    ORDER BY tanggal_mulai DESC, id DESC`).all(tahun, tahun, tahun) as { id: number; nama: string; mak: string | null; pok_info: string | null; ro: string | null; [k: string]: unknown }[];
+    ORDER BY tanggal_mulai DESC, id DESC`).all(tahun, tahun, tahun) as { id: number; nama: string; mak: string | null; pok_info: string | null; ro: string | null; seri_id: number | null; bulan_kegiatan: string | null; tanggal_selesai: string; [k: string]: unknown }[];
   const ids = kegiatan.map((k) => k.id);
   const impor = new Map(imporTerakhir(ids).map((i) => [i.kegiatan_id, i]));
   const adm = administrasi(ids);
   const fasih = new Map((db.prepare('SELECT kegiatan_id, survei, otomatis, terakhir, pesan FROM progres_fasih').all() as { kegiatan_id: number }[]).map((f) => [f.kegiatan_id, f]));
+  // kegiatan berulang (bulanan/2 bulanan/triwulanan/semesteran) → satu kartu: lewat seri_id, atau nama yang sama tanpa penanda periode
+  const kunciNama = new Map<string, number>();
+  for (const k of kegiatan) if (!k.seri_id) { const n = namaTanpaPeriode(k.nama); if (n !== k.nama.toLowerCase().trim()) kunciNama.set(n, (kunciNama.get(n) ?? 0) + 1); }
+  const seriDari = (k: (typeof kegiatan)[number]) => {
+    if (k.seri_id) return `s${k.seri_id}`;
+    const n = namaTanpaPeriode(k.nama);
+    return (kunciNama.get(n) ?? 0) >= 2 ? `n:${n}` : null;
+  };
   return c.json({
     tahun, fasihAktif: fasihAktif(),
     daftarRo: ACUAN_RO.map((r) => ({ kode: r.kode, uraian: r.uraian, kegiatan: r.kegiatan })),
@@ -304,7 +335,7 @@ progres.get('/progres', batasProgres, (c) => {
       const dariMak = roDariMak(k.mak ?? pok?.mak ?? null);
       const ro = k.ro ?? dariMak;
       return {
-        ...k, pok_info: undefined, ro, roSumber: k.ro ? 'manual' : dariMak ? 'mak' : null,
+        ...k, pok_info: undefined, seri: seriDari(k), namaSeri: namaSeri(k.nama), periode: labelPeriode(k.nama, k.bulan_kegiatan ?? k.tanggal_selesai.slice(0, 7)), ro, roSumber: k.ro ? 'manual' : dariMak ? 'mak' : null,
         saranRo: ro ? null : saranRo(`${k.nama} ${k.singkatan ?? ''}`),
         progres: i ? { id: i.id, waktu: i.waktu, sumber: i.sumber, ...JSON.parse(i.ringkasan) } : null,
         administrasi: adm.get(k.id) ?? { petugas: 0, spk: 0, bast: 0 },
@@ -343,7 +374,19 @@ progres.get('/progres/kegiatan/:id', batasProgres, (c) => {
     FROM penugasan p JOIN mitra m ON m.id = p.mitra_id WHERE p.kegiatan_id = ? GROUP BY p.mitra_id ORDER BY m.nama`)
     .all(bulanSpk, k.id, bulanSpk, bulanSpk, k.id, k.id) as { spk: string | null; bernomor: number | null }[];
   const fasih = db.prepare('SELECT survei, periode, otomatis, terakhir, pesan FROM progres_fasih WHERE kegiatan_id = ?').get(k.id) ?? null;
+  // periode lain dari kegiatan berulang yang sama (untuk pindah bulan/triwulan di halaman rincian)
+  const kunci = namaTanpaPeriode(k.nama);
+  const tahunK = String(k.tanggal_mulai).slice(0, 4);
+  const saudara = (k.seri_id
+    ? db.prepare('SELECT id, nama, bulan_kegiatan, tanggal_mulai, tanggal_selesai FROM kegiatan WHERE seri_id = ? AND dihapus IS NULL').all(k.seri_id)
+    : kunci !== String(k.nama).toLowerCase().trim()
+      ? (db.prepare("SELECT id, nama, bulan_kegiatan, tanggal_mulai, tanggal_selesai FROM kegiatan WHERE seri_id IS NULL AND dihapus IS NULL AND substr(tanggal_mulai,1,4) = ?").all(tahunK) as { nama: string }[])
+          .filter((x) => namaTanpaPeriode(x.nama) === kunci)
+      : []) as { id: number; nama: string; bulan_kegiatan: string | null; tanggal_mulai: string; tanggal_selesai: string }[];
+  const seri = saudara.length > 1 ? saudara.sort((a, b) => a.tanggal_mulai.localeCompare(b.tanggal_mulai))
+    .map((x) => ({ id: x.id, periode: labelPeriode(x.nama, x.bulan_kegiatan ?? x.tanggal_selesai.slice(0, 7)) })) : [];
   return c.json({
+    seri, namaSeri: seri.length ? namaSeri(String(k.nama)) : null,
     kegiatan: { id: k.id, nama: k.nama, singkatan: k.singkatan, jenis: k.jenis, tanggal_mulai: k.tanggal_mulai, tanggal_selesai: k.tanggal_selesai, bulan_honor: k.bulan_honor, bulan_spk: bulanSpk, mak: k.mak, satuan: k.satuan },
     impor: akhir ? { id: akhir.id, waktu: akhir.waktu, sumber: akhir.sumber, nama_file: akhir.nama_file, oleh: akhir.diimpor_oleh, ringkasan: JSON.parse(akhir.ringkasan) } : null,
     kolom: kolom.map((nama) => ({ nama, kategori: kategoriStatus(nama) })),
