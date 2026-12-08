@@ -19,11 +19,11 @@
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "@hono/node-server": "^2.1.11",
     "@phosphor-icons/react": "^2.1.10",
-    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-query": "^5.108.5",
     "docxtemplater": "^3.71.1",
     "exceljs": "^4.4.0",
-    "hono": "^4.13.22",
-    "lucide-react": "^1.81.0",
+    "hono": "^4.13.23",
+    "lucide-react": "^1.88.0",
     "motion": "^14.14.0",
     "otpauth": "^9.6.0",
     "pizzip": "^3.3.0",
@@ -38,11 +38,11 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "concurrently": "^10.0.7",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8"
+    "vite": "^8.4.1"
   },
   "overrides": {
     "uuid": "^11.1.1"
