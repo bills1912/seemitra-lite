@@ -36,6 +36,8 @@ async function minta<T>(metode: string, url: string, body?: unknown): Promise<T>
       queryClient.setQueryData(['saya'], (lama: Record<string, unknown> | undefined) => ({ ...(lama ?? {}), pengguna: null }));
       void queryClient.invalidateQueries({ queryKey: ['saya'] });
     }
+    // fitur baru saja dimatikan dari Master Admin → muat ulang daftar fitur agar menunya ikut tersembunyi
+    if (res.status === 403 && data?.kode === 'FITUR_NONAKTIF') void queryClient.invalidateQueries({ queryKey: ['saya'] });
     throw new ApiError(pesan, res.status, data);
   }
   return res.json() as Promise<T>;

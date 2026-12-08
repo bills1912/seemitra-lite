@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { api, kirimFile, segarkan, unduhFile } from '../lib/api';
 import type { Mitra } from '../lib/types';
-import { useAksi, usePengaturan, useSaya } from '../lib/hooks';
+import { useAksi, useFitur, usePengaturan, useSaya } from '../lib/hooks';
 import { BilahPilihan, JendelaHapusBanyak, JendelaHapusPenugasan } from '../components/HapusBanyak';
 import { jumlahPerPeran, persen, statusSbml, statusTerburuk } from '../lib/sbml';
 import { useUmpan } from '../components/umpan';
@@ -31,6 +31,7 @@ export function HalamanMitra() {
   const [impor, setImpor] = useState(false);
   // mode pilih banyak (khusus admin)
   const admin = useSaya().data?.pengguna?.peran === 'admin';
+  const fitur = useFitur();
   const [modePilih, setModePilih] = useState(false);
   const [terpilih, setTerpilih] = useState<Set<number>>(new Set());
   const [konfirmHapus, setKonfirmHapus] = useState(false);
@@ -93,9 +94,9 @@ export function HalamanMitra() {
         aksi={sampah ? <Tombol varian="kedua" onClick={() => setSampah(false)}>Kembali ke daftar</Tombol> : <>
           {admin && <Tombol varian={modePilih ? 'lembut' : 'kedua'} ikon={<CheckSquare className="size-4" />} onClick={() => (modePilih ? selesaiPilih() : setModePilih(true))}>{modePilih ? 'Batal pilih' : 'Pilih'}</Tombol>}
           {admin && <Tombol varian="kedua" ikon={<Eraser className="size-4" />} onClick={() => hapusPenugasan('semua')}>Reset penugasan</Tombol>}
-          <Tombol varian="kedua" ikon={<Upload className="size-4" />} onClick={() => setImpor(true)}>Impor Excel</Tombol>
-          <Tombol varian="kedua" ikon={<Download className="size-4" />} onClick={() => unduhFile('/mitra-ekspor').catch((e) => beritahu('galat', e.message))}>Ekspor</Tombol>
-          <Tombol ikon={<Plus className="size-4" />} onClick={() => setForm({ status: 'aktif' })}>Tambah Mitra</Tombol>
+          {fitur('mitra_impor') && <Tombol varian="kedua" ikon={<Upload className="size-4" />} onClick={() => setImpor(true)}>Impor Excel</Tombol>}
+          {fitur('mitra_ekspor') && <Tombol varian="kedua" ikon={<Download className="size-4" />} onClick={() => unduhFile('/mitra-ekspor').catch((e) => beritahu('galat', e.message))}>Ekspor</Tombol>}
+          {fitur('mitra_ubah') && <Tombol ikon={<Plus className="size-4" />} onClick={() => setForm({ status: 'aktif' })}>Tambah Mitra</Tombol>}
         </>}
       />
 

@@ -11,6 +11,7 @@ import {
   CalendarDays, ChevronsLeft, CornerDownLeft, LogOut, Menu, Plus, Search, Users, X,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useFitur } from '../lib/hooks';
 import type { Pengguna } from '../lib/types';
 import { Avatar, cx, pegas } from './ui';
 import { labelBulan } from '../lib/format';
@@ -32,18 +33,19 @@ function Tip({ label, aktif = true, children }: { label: string; aktif?: boolean
   );
 }
 
-export const MENU = [
+export const MENU: { ke: string; label: string; ikon: typeof House; fitur?: string }[] = [
   { ke: '/', label: 'Beranda', ikon: House },
   { ke: '/mitra', label: 'Mitra', ikon: UsersThree },
   { ke: '/kegiatan', label: 'Kegiatan', ikon: CalendarDots },
-  { ke: '/progres', label: 'Progres', ikon: ChartLineUp },
-  { ke: '/rekap', label: 'Rekap Honor', ikon: Coins },
-  { ke: '/dokumen', label: 'SPK & BAST', ikon: Signature },
+  { ke: '/progres', label: 'Progres', ikon: ChartLineUp, fitur: 'progres' },
+  { ke: '/rekap', label: 'Rekap Honor', ikon: Coins, fitur: 'rekap' },
+  { ke: '/dokumen', label: 'SPK & BAST', ikon: Signature, fitur: 'dokumen' },
   { ke: '/pengaturan', label: 'Pengaturan', ikon: GearSix },
   { ke: '/panduan', label: 'Panduan', ikon: BookOpenText },
 ];
 
 export function Tata({ pengguna, children }: { pengguna: Pengguna; children: ReactNode }) {
+  const fitur = useFitur();
   const [laci, setLaci] = useState(false);
   // Menu samping bisa dikecilkan (hanya ikon). Pilihan disimpan di browser ini.
   const [ringkas, setRingkas] = useState(() => { try { return localStorage.getItem('seemitra-menu-ringkas') === '1'; } catch { return false; } });
@@ -104,7 +106,7 @@ export function Tata({ pengguna, children }: { pengguna: Pengguna; children: Rea
         </button>
       )}
       <nav className={cx('flex-1 space-y-0.5', ringkas ? 'px-3' : 'px-3')}>
-        {MENU.map((m) => (
+        {MENU.filter((m) => fitur(m.fitur)).map((m) => (
           <Tip key={m.ke} label={m.label} aktif={ringkas}>
             <NavLink to={m.ke} end={m.ke === '/'} className="relative block" aria-label={m.label}>
               {({ isActive }) => (
@@ -195,6 +197,7 @@ type Hasil = { mitra: { id: number; nama: string; sobat_id: string | null; kecam
 type Item = { kunci: string; label: string; sub?: string; ikon: ReactNode; ke: string };
 
 function PencarianCepat({ buka, tutup }: { buka: boolean; tutup: () => void }) {
+  const fitur = useFitur();
   const [q, setQ] = useState('');
   const [pilih, setPilih] = useState(0);
   const nav = useNavigate();
@@ -205,7 +208,7 @@ function PencarianCepat({ buka, tutup }: { buka: boolean; tutup: () => void }) {
     const aksi: Item[] = [
       { kunci: 'a1', label: 'Tambah mitra baru', ikon: <Plus className="size-4" />, ke: '/mitra?baru=1' },
       { kunci: 'a2', label: 'Tambah kegiatan baru', ikon: <Plus className="size-4" />, ke: '/kegiatan?baru=1' },
-      ...MENU.map((m) => ({ kunci: m.ke, label: `Buka ${m.label}`, ikon: <m.ikon className="size-4" />, ke: m.ke })),
+      ...MENU.filter((m) => fitur(m.fitur)).map((m) => ({ kunci: m.ke, label: `Buka ${m.label}`, ikon: <m.ikon className="size-4" />, ke: m.ke })),
     ].filter((a) => !q || a.label.toLowerCase().includes(q.toLowerCase()));
     const m: Item[] = (data?.mitra ?? []).map((x) => ({ kunci: 'm' + x.id, label: x.nama, sub: [x.sobat_id, x.kecamatan].filter(Boolean).join(' · ') || 'Mitra', ikon: <Users className="size-4" />, ke: `/mitra?lihat=${x.id}` }));
     const k: Item[] = (data?.kegiatan ?? []).map((x) => ({ kunci: 'k' + x.id, label: x.nama, sub: `Bulan kegiatan ${labelBulan(x.bulan_kegiatan)} · dibayar ${labelBulan(x.bulan_honor)}`, ikon: <CalendarDays className="size-4" />, ke: `/kegiatan/${x.id}` }));

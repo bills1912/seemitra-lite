@@ -5,6 +5,8 @@ import { useUmpan } from '../components/umpan';
 
 export type InfoSaya = {
   pengguna: Pengguna | null; turnstile?: string | null; pendaftaranTerbuka?: boolean;
+  /** kode fitur yang dimatikan dari Master Admin untuk akun ini */
+  fiturNonaktif?: string[];
   /** aplikasi baru: satker pertama dibuat dari aplikasi Master Admin */
   belumAdaSatker?: boolean;
   /** satker dari tautan pendaftaran umum ?daftar=<kode> */
@@ -12,6 +14,11 @@ export type InfoSaya = {
 };
 /** Kode satker dari tautan pendaftaran umum: https://alamat-aplikasi/?daftar=1220 */
 export const kodeDaftar = new URLSearchParams(window.location.search).get('daftar')?.replace(/\D/g, '').slice(0, 4) ?? '';
+/** fitur(kode) → false bila fitur itu dimatikan dari Master Admin untuk akun ini */
+export function useFitur() {
+  const mati = useSaya().data?.fiturNonaktif ?? [];
+  return (kode?: string) => !kode || !mati.includes(kode);
+}
 export const useSaya = () =>
   useQuery({ queryKey: ['saya'], queryFn: () => api.get<InfoSaya>(`/auth/saya${kodeDaftar ? `?daftar=${kodeDaftar}` : ''}`), staleTime: Infinity });
 

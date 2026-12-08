@@ -26,6 +26,7 @@ import { SATKER_DIR } from '../db.ts';
 import { hapusSambungan, simpanSambungan, statusSemuaSatker } from './pok.ts';
 import { hashToken, MASA_UNDANGAN_JAM } from './sistem.ts';
 import { GagalError } from '../util.ts';
+import { kendali } from '../fitur.ts';
 
 const RAHASIA = (process.env.MASTER_API_SECRET ?? '').trim();
 const AKTOR = 'Master Admin';
@@ -122,8 +123,24 @@ apiMaster.get('/master/info', (c) => {
     kolomSatker: { kode: 'Kode satker (4 angka BPS, mis. 1220)' },
     caraBuatPengguna: 'undangan',
     multiSatker: true,
-    fitur: ['statistik', 'riwayat', 'log-masuk', 'sesi', 'integrasi-pok', 'sso-pengguna', 'hapus-pengguna', 'progres'],
+    fitur: ['statistik', 'riwayat', 'log-masuk', 'sesi', 'integrasi-pok', 'sso-pengguna', 'hapus-pengguna', 'progres', 'kendali-fitur'],
   });
+});
+
+/* ---------- Kendali fitur (aktif/nonaktif per satker, peran, pengguna) ---------- */
+const PERAN_INFO = [
+  { kode: 'admin', nama: 'Admin satker' }, { kode: 'operator', nama: 'Operator' }, { kode: 'pengamat', nama: 'Pengamat' },
+];
+apiMaster.get('/master/kendali-fitur', (c) => c.json({
+  ...kendali.untukMaster(PERAN_INFO),
+  catatan: 'Pengguna dipilih per satker. Fitur dasar (Beranda, daftar mitra & kegiatan, akun) selalu aktif.',
+}));
+apiMaster.patch('/master/kendali-fitur', (c) => {
+  const b = isi(c);
+  try { kendali.simpan(b, PERAN); } catch (e) { throw new GagalError((e as Error).message); }
+  const nama = kendali.katalog.find((f) => f.kode === b.kode)?.nama ?? b.kode;
+  catatPemilik('Ubah kendali fitur (Master Admin)', `${nama}: ${b.aktif ? 'aktif' : 'nonaktif'} untuk semua, ${(b.pengecualian as unknown[]).length} pengecualian`);
+  return c.json({ ok: true });
 });
 
 /* ---------- Satker ---------- */

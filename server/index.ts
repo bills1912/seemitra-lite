@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, master, ambilPengaturan, buatCadanganOtomatis, catat, kunciRahasia, transaksi, DATA_DIR, POLA_KODE_SATKER, cariSatker, cariSatkerId, diSatker, satkerAktif, pesanUsername, tautkanUsername, lepasUsername, type Satker } from './db.ts';
 import { bacaSesi, bersihkanSesi, buatSesi, cabutSesi, cocokSandi, cocokSandiTiruan, hapusSesi, hashSandi, sesiLengkap, bolehEkspor, PESAN_TANPA_IZIN_EKSPOR, wajibLogin, type Env } from './auth.ts';
+import { kendali } from './fitur.ts';
 import { apiMaster } from './routes/master.ts';
 import { pok, sinkronPemakaian } from './routes/pok.ts';
 import { progres, tarikFasihOtomatis } from './routes/progres.ts';
@@ -113,6 +114,8 @@ const samaPersis = (a: string, b: string) => {
 const teks = (v: unknown) => (typeof v === 'string' ? v.trim() : null);
 const adaSatker = () => Boolean(master.prepare('SELECT 1 FROM satker').get());
 
+const konteksFitur = (p: { id: number; peran: string; satker?: { id?: number } }) => ({ satkerId: p.satker?.id ?? null, peran: p.peran, penggunaId: p.id });
+
 app.get('/api/auth/saya', (c) => {
   const s = sesiLengkap(c);
   const belumAdaSatker = !adaSatker(); // aplikasi baru: satker pertama dibuat dari Master Admin
@@ -120,6 +123,8 @@ app.get('/api/auth/saya', (c) => {
   const sDaftar = satkerDaftar && POLA_KODE_SATKER.test(satkerDaftar) ? cariSatker(satkerDaftar) : undefined;
   return c.json({
     pengguna: s?.pengguna ?? null,
+    // fitur yang dimatikan dari Master Admin untuk akun ini → menunya disembunyikan
+    fiturNonaktif: s ? kendali.nonaktif(konteksFitur(s.pengguna)) : [],
     belumAdaSatker,
     // pendaftaran umum hanya lewat tautan ?daftar=<kode satker> yang dibuka admin satker itu
     pendaftaranTerbuka: sDaftar?.status === 'aktif' ? diSatker(sDaftar, () => ambilPengaturan().pendaftaran_terbuka) : false,
@@ -327,6 +332,13 @@ app.use('/api/*', async (c, next) => {
       return c.json({ pesan: 'Akun Anda hanya untuk melihat data (pengamat). Hubungi admin bila perlu mengubah data.' }, 403);
     }
   }
+  await next();
+});
+
+/* ---------- Kendali fitur dari Master Admin (per satker / peran / pengguna) ---------- */
+app.use('/api/*', async (c, next) => {
+  const tolak = kendali.periksa(c.req.method, c.req.path, konteksFitur(c.get('pengguna')));
+  if (tolak) return c.json(tolak, 403);
   await next();
 });
 

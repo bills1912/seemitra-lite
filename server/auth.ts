@@ -8,7 +8,7 @@ import { master, kunciRahasia, konteksPengguna, konteksSatker, bukaSatker, cariS
 export type Pengguna = {
   id: number; username: string; nama: string; peran: 'admin' | 'operator' | 'pengamat'; boleh_ekspor: number; totp_aktif: number;
   /** satker tempat akun berada */
-  satker?: { kode: string; nama: string };
+  satker?: { kode: string; nama: string; id?: number };
   /** nama pengelola bila sesi ini dibuka dari aplikasi Master Admin (login sekali klik) */
   lewat?: string;
 };
@@ -119,7 +119,7 @@ export function sesiLengkap(c: Context): { pengguna: Pengguna; penyewa: ReturnTy
   const p = penyewa.db.prepare("SELECT id, username, nama, peran, boleh_ekspor, totp_aktif FROM pengguna WHERE id = ? AND status = 'aktif'").get(s.pengguna_id) as Pengguna | undefined;
   if (!p) return null;
   // dibuka dari Master Admin → semua catatan riwayat memakai nama "… (via Master Admin)"
-  const pengguna: Pengguna = { ...p, satker: { kode: satker.kode, nama: satker.nama } };
+  const pengguna: Pengguna = { ...p, satker: { kode: satker.kode, nama: satker.nama, id: satker.id } };
   if (s.lewat) { pengguna.lewat = s.lewat; pengguna.nama = `${p.nama} (via Master Admin)`; }
   return { pengguna, penyewa };
 }

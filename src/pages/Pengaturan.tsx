@@ -7,24 +7,24 @@ import {
 } from 'lucide-react';
 import { api, ApiError, kirimFile, queryClient, segarkan, unduhFile } from '../lib/api';
 import type { Pengaturan, Pengguna } from '../lib/types';
-import { useAksi, usePengaturan, useSaya, useStatusPok } from '../lib/hooks';
+import { useAksi, useFitur, usePengaturan, useSaya, useStatusPok } from '../lib/hooks';
 import { useUmpan } from '../components/umpan';
 import { Pilihan } from '../components/pemilih';
 import { AreaUnggah, Avatar, Jendela, KepalaHalaman, Kartu, Kolom, Kotak, Lencana, Masukan, MasukanRupiah, Memuat, Paginasi, Saklar, Tombol, TombolIkon, cx, pegas } from '../components/ui';
 import { rupiah, tanggal } from '../lib/format';
 
-const TAB = [
+const TAB: { id: string; label: string; ikon: typeof Building2; admin: boolean; fitur?: string }[] = [
   { id: 'kantor', label: 'Kantor, PPK & bayar', ikon: Building2, admin: true },
   { id: 'nomor', label: 'Format nomor', ikon: Hash, admin: true },
   { id: 'batas', label: 'Batas honor (SBML)', ikon: Scale, admin: false },
   { id: 'daftar', label: 'Peran & satuan', ikon: ListChecks, admin: true },
   { id: 'template', label: 'Template dokumen', ikon: FileText, admin: false },
-  { id: 'pengguna', label: 'Pengguna', ikon: UserCog, admin: true },
-  { id: 'pok', label: 'Integrasi POK', ikon: Wallet, admin: true },
-  { id: 'cadangan', label: 'Cadangan data', ikon: DatabaseBackup, admin: true },
-  { id: 'reset', label: 'Reset data', ikon: AlertOctagon, admin: true },
+  { id: 'pengguna', label: 'Pengguna', ikon: UserCog, admin: true, fitur: 'pengguna' },
+  { id: 'pok', label: 'Integrasi POK', ikon: Wallet, admin: true, fitur: 'pok' },
+  { id: 'cadangan', label: 'Cadangan data', ikon: DatabaseBackup, admin: true, fitur: 'cadangan' },
+  { id: 'reset', label: 'Reset data', ikon: AlertOctagon, admin: true, fitur: 'reset' },
   { id: 'keamanan', label: 'Keamanan', ikon: ShieldCheck, admin: true },
-  { id: 'riwayat', label: 'Riwayat aktivitas', ikon: History, admin: false },
+  { id: 'riwayat', label: 'Riwayat aktivitas', ikon: History, admin: false, fitur: 'riwayat' },
   { id: 'akun', label: 'Akun saya', ikon: KeyRound, admin: false },
 ] as const;
 
@@ -33,7 +33,8 @@ export function HalamanPengaturan() {
   const { data: saya } = useSaya();
   const admin = saya?.pengguna?.peran === 'admin';
   // sesi yang dibuka dari Master Admin: kata sandi & 2 langkah milik pemilik akun, jadi tab "Akun saya" disembunyikan
-  const tabs = TAB.filter((t) => (admin || !t.admin) && !(saya?.pengguna?.lewat && t.id === 'akun'));
+  const fitur = useFitur();
+  const tabs = TAB.filter((t) => (admin || !t.admin) && fitur(t.fitur) && !(saya?.pengguna?.lewat && t.id === 'akun'));
   const tab = tabs.find((t) => t.id === param.get('tab'))?.id ?? tabs[0].id;
 
   return (
