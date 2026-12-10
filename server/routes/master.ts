@@ -123,7 +123,7 @@ apiMaster.get('/master/info', (c) => {
     kolomSatker: { kode: 'Kode satker (4 angka BPS, mis. 1220)' },
     caraBuatPengguna: 'undangan',
     multiSatker: true,
-    fitur: ['statistik', 'riwayat', 'log-masuk', 'sesi', 'integrasi-pok', 'sso-pengguna', 'hapus-pengguna', 'progres', 'kendali-fitur'],
+    fitur: ['statistik', 'riwayat', 'log-masuk', 'sesi', 'integrasi-pok', 'sso-pengguna', 'hapus-pengguna', 'progres', 'kendali-fitur', 'kelola-undangan'],
   });
 });
 
@@ -225,6 +225,42 @@ apiMaster.post('/master/satker/:id/pengguna', (c) => {
     catat(AKTOR, `Buat undangan ${peran}`, `${nama || '-'}${username ? ` (${username})` : ''}`);
   });
   catatPemilik('Undang pengguna (Master Admin)', `${st.kode} – ${peran}${nama ? ` – ${nama}` : ''}`);
+  const asal = process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : `https://${c.req.header('host')}`;
+  return c.json({ tautanUndangan: `${asal}/?undangan=${st.kode}.${token}`, berlakuJam: MASA_UNDANGAN_JAM });
+});
+
+/* ---------- Kelola undangan yang belum dipakai: hapus / buat tautan baru ---------- */
+function undanganSatker(c: Context) {
+  const b = isi(c);
+  const st = cariSatkerId(Number(b.satkerId));
+  if (!st) throw new GagalError('Sertakan satkerId undangan.', 400);
+  const id = Math.abs(Number(b.id));
+  if (!Number.isInteger(id) || id < 1) throw new GagalError('Undangan tidak valid.');
+  return { st, id };
+}
+apiMaster.post('/master/undangan/hapus', (c) => {
+  const { st, id } = undanganSatker(c);
+  const x = diSatker(st, () => {
+    const u = db.prepare('SELECT peran, untuk FROM undangan WHERE id = ? AND dipakai IS NULL').get(id) as { peran: string; untuk: string | null } | undefined;
+    if (!u) throw new GagalError('Undangan tidak ditemukan atau sudah dipakai.', 404);
+    db.prepare('DELETE FROM undangan WHERE id = ? AND dipakai IS NULL').run(id);
+    catat(AKTOR, 'Hapus undangan', `${u.untuk || '-'} (${u.peran})`);
+    return u;
+  });
+  catatPemilik('Hapus undangan (Master Admin)', `${st.kode} – ${x.peran}${x.untuk ? ` – ${x.untuk}` : ''}`);
+  return c.json({ ok: true });
+});
+/** Tautan undangan hanya disimpan sebagai hash, jadi "salin ulang" = tautan baru (tautan lama tidak berlaku) + masa berlaku diperpanjang. */
+apiMaster.post('/master/undangan/tautan', (c) => {
+  const { st, id } = undanganSatker(c);
+  if (st.status !== 'aktif') throw new GagalError('Aktifkan satker terlebih dahulu.');
+  const token = crypto.randomBytes(32).toString('base64url');
+  diSatker(st, () => {
+    const r = db.prepare(`UPDATE undangan SET hash_token = ?, kedaluwarsa = datetime('now','localtime', '+${MASA_UNDANGAN_JAM} hours') WHERE id = ? AND dipakai IS NULL`).run(hashToken(token), id);
+    if (!r.changes) throw new GagalError('Undangan tidak ditemukan atau sudah dipakai.', 404);
+    catat(AKTOR, 'Buat ulang tautan undangan', `#${id}`);
+  });
+  catatPemilik('Tautan undangan baru (Master Admin)', `${st.kode} – undangan #${id}`);
   const asal = process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : `https://${c.req.header('host')}`;
   return c.json({ tautanUndangan: `${asal}/?undangan=${st.kode}.${token}`, berlakuJam: MASA_UNDANGAN_JAM });
 });
