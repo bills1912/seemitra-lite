@@ -173,8 +173,8 @@ const PETA_IMPOR_MITRA: Record<string, string[]> = {
   jenis_kelamin: ['jenis kelamin', 'jk', 'l/p'],
   pekerjaan: ['pekerjaan'],
   alamat: ['alamat', 'alamat lengkap', 'alamat detail'],
-  kecamatan: ['kecamatan', 'kec'],
-  desa: ['desa', 'desa/kelurahan', 'kelurahan'],
+  kecamatan: ['kecamatan', 'kec', 'alamat kecamatan'],
+  desa: ['desa', 'desa/kelurahan', 'kelurahan', 'alamat desa/kel', 'alamat desa'],
   no_hp: ['no hp', 'nomor hp', 'hp', 'no telp', 'telepon', 'no whatsapp'],
   email: ['email', 'e-mail'],
   bank: ['bank', 'nama bank'],
@@ -204,33 +204,62 @@ data.post('/mitra-impor', async (c) => {
   const rows = await bacaExcel(await file.arrayBuffer(), PETA_IMPOR_MITRA, file.name);
   if (!rows.length) throw new GagalError('Tidak ada data yang terbaca. Pastikan salah satu dari 10 baris pertama berisi judul kolom, minimal kolom "Nama".');
   if (!('nama' in rows[0])) throw new GagalError('Kolom "Nama" tidak ditemukan di file Excel.');
-  let baru = 0, diperbarui = 0, dilewati = 0;
-  transaksi(() => {
-    for (const r of rows) {
-      if (!r.nama) { dilewati++; continue; }
-      // file ekspor operator berisi NIK/rekening tersamar → jangan timpa nilai asli
-      for (const k of KOLOM_SENSITIF) if (tersamar(r[k])) delete r[k];
-      const jk = (r.jenis_kelamin || '').toLowerCase();
-      r.jenis_kelamin = jk.startsWith('l') ? 'Laki-laki' : jk.startsWith('p') ? 'Perempuan' : r.jenis_kelamin;
-      r.status = (r.status || '').toLowerCase().includes('non') ? 'nonaktif' : 'aktif';
-      const v = nilaiMitra(r);
-      const ada = (r.sobat_id && db.prepare('SELECT id FROM mitra WHERE sobat_id = ? AND dihapus IS NULL').get(r.sobat_id)) ||
-        (r.nik && db.prepare('SELECT id FROM mitra WHERE nik = ? AND dihapus IS NULL').get(r.nik)) ||
-        db.prepare('SELECT id FROM mitra WHERE nama = ? COLLATE NOCASE AND dihapus IS NULL').get(r.nama);
-      if (ada) {
-        const kolomIsi = KOLOM_MITRA.filter((k) => r[k] !== undefined && r[k] !== '');
-        db.prepare(`UPDATE mitra SET ${kolomIsi.map((k) => `${k} = ?`).join(', ')}, diubah = datetime('now','localtime') WHERE id = ?`).run(
-          ...kolomIsi.map((k) => v[k] as string | null), (ada as { id: number }).id);
-        diperbarui++;
-      } else {
-        db.prepare(`INSERT INTO mitra (${KOLOM_MITRA.join(',')}) VALUES (${KOLOM_MITRA.map(() => '?').join(',')})`).run(
-          ...KOLOM_MITRA.map((k) => v[k] as string | null));
-        baru++;
-      }
-    }
-  });
-  catat(c.get('pengguna').nama, 'Impor mitra', `${baru} baru, ${diperbarui} diperbarui`);
-  return c.json({ baru, diperbarui, dilewati });
+  // pratinjau: jalankan impor di dalam transaksi lalu dibatalkan (ROLLBACK) → hasilnya persis sama dengan impor sungguhan
+  const pratinjau = String(body.pratinjau ?? '') === '1';
+  let baru = 0, diperbarui = 0, tetap = 0, dilewati = 0;
+  const rincian: { baris: number; aksi: 'baru' | 'ubah' | 'lewati'; nama: string; sobat_id: string | null; perubahan?: { kolom: string; lama: string | null; baru: string | null }[]; kecamatan?: string | null; no_hp?: string | null; catatan?: string }[] = [];
+  const sobatDiFile = new Map<string, number>();
+  const BATAL = Symbol('pratinjau');
+  const tampil = (k: string, v: unknown) => ((KOLOM_SENSITIF as readonly string[]).includes(k) ? samarkan(v) : (v == null || v === '' ? null : String(v)));
+  try {
+    transaksi(() => {
+      rows.forEach((r, i) => {
+        const baris = i + 2;
+        if (!r.nama) { dilewati++; rincian.push({ baris, aksi: 'lewati', nama: '', sobat_id: r.sobat_id || null, catatan: 'Nama kosong' }); return; }
+        // file ekspor operator berisi NIK/rekening tersamar → jangan timpa nilai asli
+        for (const k of KOLOM_SENSITIF) if (tersamar(r[k])) delete r[k];
+        // ekspor SOBAT: "(070) STABAT" → "STABAT"; desa yang hanya berisi kode "(004)" diabaikan
+        for (const k of ['kecamatan', 'desa'] as const) if (r[k]) r[k] = r[k].replace(/^\(\d+\)\s*/, '').trim();
+        const jk = (r.jenis_kelamin || '').toLowerCase();
+        r.jenis_kelamin = jk.startsWith('l') ? 'Laki-laki' : jk.startsWith('p') ? 'Perempuan' : r.jenis_kelamin;
+        r.status = (r.status || '').toLowerCase().includes('non') ? 'nonaktif' : 'aktif';
+        const v = nilaiMitra(r);
+        const ganda = r.sobat_id ? sobatDiFile.get(r.sobat_id) : undefined;
+        if (r.sobat_id) sobatDiFile.set(r.sobat_id, baris);
+        const catatan = ganda ? `SOBAT ID sama dengan baris ${ganda} di file ini — baris ini yang dipakai` : undefined;
+        // Cocokkan dengan SOBAT ID, lalu NIK. Nama hanya dipakai bila baris TIDAK punya SOBAT ID/NIK dan mitra
+        // yang ada juga belum punya SOBAT ID — nama sama (mis. "Sri Wahyuni") sering milik orang yang berbeda.
+        const ada = ((r.sobat_id && db.prepare('SELECT id FROM mitra WHERE sobat_id = ? AND dihapus IS NULL').get(r.sobat_id)) ||
+          (r.nik && db.prepare('SELECT id FROM mitra WHERE nik = ? AND dihapus IS NULL').get(r.nik)) ||
+          (!r.sobat_id && !r.nik && db.prepare("SELECT id FROM mitra WHERE nama = ? COLLATE NOCASE AND dihapus IS NULL AND COALESCE(sobat_id, '') = '' ORDER BY id LIMIT 1").get(r.nama))) as { id: number } | undefined;
+        if (ada) {
+          const lama = db.prepare('SELECT * FROM mitra WHERE id = ?').get(ada.id) as Record<string, unknown>;
+          const kolomIsi = KOLOM_MITRA.filter((k) => r[k] !== undefined && r[k] !== '');
+          const berubah = kolomIsi.filter((k) => String(lama[k] ?? '') !== String(v[k] ?? ''));
+          if (!berubah.length) { tetap++; return; }
+          db.prepare(`UPDATE mitra SET ${berubah.map((k) => `${k} = ?`).join(', ')}, diubah = datetime('now','localtime') WHERE id = ?`).run(
+            ...berubah.map((k) => v[k] as string | null), ada.id);
+          diperbarui++;
+          rincian.push({ baris, aksi: 'ubah', nama: String(v.nama), sobat_id: (v.sobat_id as string) ?? null, catatan,
+            perubahan: berubah.map((k) => ({ kolom: k, lama: tampil(k, lama[k]), baru: tampil(k, v[k]) })) });
+        } else {
+          db.prepare(`INSERT INTO mitra (${KOLOM_MITRA.join(',')}) VALUES (${KOLOM_MITRA.map(() => '?').join(',')})`).run(
+            ...KOLOM_MITRA.map((k) => v[k] as string | null));
+          baru++;
+          rincian.push({ baris, aksi: 'baru', nama: String(v.nama), sobat_id: (v.sobat_id as string) ?? null, kecamatan: (v.kecamatan as string) ?? null, no_hp: (v.no_hp as string) ?? null, catatan });
+        }
+      });
+      if (pratinjau) throw BATAL;
+    });
+  } catch (e) {
+    if (e !== BATAL) throw e;
+  }
+  if (pratinjau) {
+    catat(c.get('pengguna').nama, 'Pratinjau impor mitra', `${rows.length} baris: ${baru} baru, ${diperbarui} berubah, ${tetap} sama`);
+    return c.json({ pratinjau: true, total: rows.length, baru, diperbarui, tetap, dilewati, rincian });
+  }
+  catat(c.get('pengguna').nama, 'Impor mitra', `${baru} baru, ${diperbarui} diperbarui, ${tetap} tidak berubah`);
+  return c.json({ baru, diperbarui, tetap, dilewati });
 });
 
 data.get('/mitra-ekspor', async (c) => {
@@ -663,9 +692,11 @@ data.post('/kegiatan/:id/petugas-impor', async (c) => {
   let masuk = 0;
   transaksi(() => {
     for (const r of rows) {
+      // nama hanya dipakai bila tanpa SOBAT ID dan namanya unik — nama ganda bisa milik orang berbeda
+      const senama = !r.sobat_id && r.nama ? db.prepare('SELECT id FROM mitra WHERE nama = ? COLLATE NOCASE AND dihapus IS NULL LIMIT 2').all(r.nama) as { id: number }[] : [];
       const m = ((r.sobat_id && db.prepare('SELECT id FROM mitra WHERE sobat_id = ? AND dihapus IS NULL').get(r.sobat_id)) ||
-        (r.nama && db.prepare('SELECT id FROM mitra WHERE nama = ? COLLATE NOCASE AND dihapus IS NULL').get(r.nama))) as { id: number } | undefined;
-      if (!m) { tidakKetemu.push(r.nama || r.sobat_id || '(tanpa nama)'); continue; }
+        (senama.length === 1 ? senama[0] : undefined)) as { id: number } | undefined;
+      if (!m) { tidakKetemu.push(senama.length > 1 ? `${r.nama} (nama ganda, isi SOBAT ID)` : r.nama || r.sobat_id || '(tanpa nama)'); continue; }
       const peran = r.peran || peranAwal;
       db.prepare(
         `INSERT INTO penugasan (kegiatan_id, mitra_id, peran, volume, tarif, dibuat_oleh) VALUES (?, ?, ?, ?, ?, ?)

@@ -242,28 +242,109 @@ export function FormMitra({ data, tutup, daftarKec }: { data: Partial<Mitra> | n
 }
 
 /* ---------------------------- Impor dari Excel ---------------------------- */
+type RincianImpor = { baris: number; aksi: 'baru' | 'ubah' | 'lewati'; nama: string; sobat_id: string | null; perubahan?: { kolom: string; lama: string | null; baru: string | null }[]; kecamatan?: string | null; no_hp?: string | null; catatan?: string };
+type PratinjauImpor = { total: number; baru: number; diperbarui: number; tetap: number; dilewati: number; rincian: RincianImpor[] };
+const LABEL_KOLOM_MITRA: Record<string, string> = {
+  sobat_id: 'SOBAT ID', nama: 'Nama', nik: 'NIK', jenis_kelamin: 'Jenis kelamin', pekerjaan: 'Pekerjaan', alamat: 'Alamat', kecamatan: 'Kecamatan',
+  desa: 'Desa', no_hp: 'No HP', email: 'Email', bank: 'Bank', no_rekening: 'No rekening', status: 'Status', catatan: 'Catatan',
+};
+
+/** Impor mitra dua langkah: pratinjau (tidak menyimpan apa pun) → terapkan. */
 function ImporMitra({ buka, tutup }: { buka: boolean; tutup: () => void }) {
   const [file, setFile] = useState<File | null>(null);
-  const [hasil, setHasil] = useState<{ baru: number; diperbarui: number; dilewati: number } | null>(null);
+  const [pratinjau, setPratinjau] = useState<PratinjauImpor | null>(null);
+  const [tab, setTab] = useState<'baru' | 'ubah' | 'lewati'>('baru');
+  const [cari, setCari] = useState('');
+  const [hasil, setHasil] = useState<{ baru: number; diperbarui: number; tetap: number; dilewati: number } | null>(null);
   const { beritahu } = useUmpan();
-  const kirim = useAksi((f: File) => kirimFile<{ baru: number; diperbarui: number; dilewati: number }>('/mitra-impor', f), { setelah: (r) => setHasil(r) });
-  useEffect(() => { if (!buka) { setFile(null); setHasil(null); } }, [buka]);
+  const lihat = useAksi((f: File) => kirimFile<PratinjauImpor>('/mitra-impor', f, { pratinjau: '1' }), {
+    setelah: (r) => { setPratinjau(r); setTab(r.baru ? 'baru' : r.diperbarui ? 'ubah' : 'lewati'); },
+  });
+  const terapkan = useAksi((f: File) => kirimFile<{ baru: number; diperbarui: number; tetap: number; dilewati: number }>('/mitra-impor', f), { setelah: (r) => setHasil(r) });
+  useEffect(() => { if (!buka) { setFile(null); setPratinjau(null); setHasil(null); setCari(''); } }, [buka]);
+  const daftar = (pratinjau?.rincian ?? []).filter((r) => r.aksi === tab && (!cari || cocok(`${r.nama} ${r.sobat_id ?? ''}`, cari)));
+  const ganda = (pratinjau?.rincian ?? []).filter((r) => r.catatan?.startsWith('SOBAT ID sama')).length;
+
+  const kaki = hasil ? <Tombol onClick={tutup}>Selesai</Tombol>
+    : pratinjau ? <>
+        <Tombol varian="kedua" onClick={() => setPratinjau(null)}>Ganti file</Tombol>
+        <Tombol memuat={terapkan.isPending} disabled={!pratinjau.baru && !pratinjau.diperbarui} onClick={() => file && terapkan.mutate(file)} ikon={<Upload className="size-4" />}>
+          Terapkan ({pratinjau.baru} baru, {pratinjau.diperbarui} diperbarui)
+        </Tombol>
+      </>
+    : <><Tombol varian="kedua" onClick={tutup}>Batal</Tombol><Tombol disabled={!file} memuat={lihat.isPending} onClick={() => file && lihat.mutate(file)}>Lihat pratinjau</Tombol></>;
+
   return (
-    <Jendela buka={buka} tutup={tutup} judul="Impor mitra dari Excel / CSV" sub="Mitra yang sudah ada (SOBAT ID/NIK/nama sama) akan diperbarui, bukan diduplikasi."
-      kaki={hasil ? <Tombol onClick={tutup}>Selesai</Tombol> : <><Tombol varian="kedua" onClick={tutup}>Batal</Tombol><Tombol disabled={!file} memuat={kirim.isPending} onClick={() => file && kirim.mutate(file)} ikon={<Upload className="size-4" />}>Impor</Tombol></>}>
+    <Jendela buka={buka} tutup={tutup} lebar={pratinjau && !hasil ? 'max-w-5xl' : 'max-w-lg'} judul="Impor mitra dari Excel / CSV"
+      sub={pratinjau && !hasil ? 'Pratinjau — belum ada yang disimpan. Periksa dulu, lalu tekan Terapkan.' : 'Mitra dengan SOBAT ID/NIK yang sama diperbarui, sisanya ditambahkan. Nama sama dengan SOBAT ID berbeda dianggap orang lain.'}
+      kaki={kaki}>
       <AnimatePresence mode="wait">
         {hasil ? (
           <motion.div key="hasil" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="grid grid-cols-3 gap-3 text-center">
-            {[['Mitra baru', hasil.baru, 'text-brand-700'], ['Diperbarui', hasil.diperbarui, 'text-sky-700'], ['Dilewati', hasil.dilewati, 'text-stone-500']].map(([l, n, w]) => (
+            {[['Mitra baru', hasil.baru, 'text-brand-700'], ['Diperbarui', hasil.diperbarui, 'text-sky-700'], ['Tidak berubah', hasil.tetap, 'text-stone-500']].map(([l, n, w]) => (
               <div key={l as string} className="rounded-2xl bg-stone-50 p-4"><div className={cx('text-3xl font-extrabold', w as string)}>{n}</div><div className="text-sm text-stone-500">{l}</div></div>
             ))}
+          </motion.div>
+        ) : pratinjau ? (
+          <motion.div key="pratinjau" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
+            <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+              {[['Baru', pratinjau.baru, 'text-brand-700'], ['Diperbarui', pratinjau.diperbarui, 'text-sky-700'], ['Tidak berubah', pratinjau.tetap, 'text-stone-500'], ['Dilewati', pratinjau.dilewati, 'text-rose-600']].map(([l, n, w]) => (
+                <div key={l as string} className="rounded-2xl bg-stone-50 p-3"><div className={cx('text-2xl font-extrabold', w as string)}>{(n as number).toLocaleString('id-ID')}</div><div className="text-xs text-stone-500">{l}</div></div>
+              ))}
+            </div>
+            <p className="text-xs text-stone-500">{pratinjau.total.toLocaleString('id-ID')} baris terbaca. Kolom kosong di file tidak menghapus data yang sudah ada.
+              {ganda > 0 && <b className="text-amber-700"> {ganda} baris memakai SOBAT ID yang sudah muncul di baris lain file ini — baris terakhir yang dipakai.</b>}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Segmen id="tab-impor" kecil nilai={tab} ubah={setTab} opsi={[
+                { nilai: 'baru', label: 'Baru', jumlah: pratinjau.baru }, { nilai: 'ubah', label: 'Diperbarui', jumlah: pratinjau.diperbarui }, { nilai: 'lewati', label: 'Dilewati', jumlah: pratinjau.dilewati },
+              ]} />
+              <KotakCari nilai={cari} ubah={setCari} placeholder="Cari nama / SOBAT ID…" className="min-w-0 flex-1" />
+            </div>
+            <div className="max-h-96 overflow-auto rounded-2xl border border-stone-100">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="sticky top-0 z-10 bg-stone-50 text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+                  <tr>
+                    <th className="w-14 px-3 py-2">Baris</th>
+                    <th className="px-3 py-2">Nama</th>
+                    <th className="px-3 py-2">SOBAT ID</th>
+                    {tab === 'baru' && <><th className="px-3 py-2">Kecamatan</th><th className="px-3 py-2">No HP</th></>}
+                    {tab === 'ubah' && <><th className="px-3 py-2">Kolom</th><th className="px-3 py-2">Data lama</th><th className="px-3 py-2">Data baru</th></>}
+                    {tab === 'lewati' && <th className="px-3 py-2">Alasan</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {!daftar.length && <tr><td colSpan={6} className="p-6 text-center text-stone-400">Tidak ada baris.</td></tr>}
+                  {daftar.slice(0, 300).map((r) => {
+                    const ubah = r.perubahan?.length ? r.perubahan : [null];
+                    return ubah.map((p, j) => (
+                      <tr key={`${r.baris}-${j}`} className={cx('align-top', r.catatan && 'bg-amber-50/60')}>
+                        {j === 0 && <>
+                          <td rowSpan={ubah.length} className="px-3 py-2 tabular-nums text-stone-400">{r.baris}</td>
+                          <td rowSpan={ubah.length} className="px-3 py-2 font-semibold text-stone-800">{r.nama || '(tanpa nama)'}
+                            {r.catatan && <div className="mt-0.5 text-xs font-normal text-amber-700">{r.catatan}</div>}</td>
+                          <td rowSpan={ubah.length} className="px-3 py-2 tabular-nums text-stone-600">{r.sobat_id ?? '—'}</td>
+                        </>}
+                        {tab === 'baru' && <><td className="px-3 py-2 text-stone-600">{r.kecamatan ?? '—'}</td><td className="px-3 py-2 tabular-nums text-stone-600">{r.no_hp ?? '—'}</td></>}
+                        {tab === 'ubah' && p && <>
+                          <td className="px-3 py-2 text-stone-600">{LABEL_KOLOM_MITRA[p.kolom] ?? p.kolom}</td>
+                          <td className="px-3 py-2 text-rose-600">{p.lama ?? <span className="text-stone-400">kosong</span>}</td>
+                          <td className="px-3 py-2 text-emerald-700">{p.baru ?? <span className="text-stone-400">kosong</span>}</td>
+                        </>}
+                        {tab === 'lewati' && <td className="px-3 py-2 text-stone-600">{r.catatan ?? 'Nama kosong'}</td>}
+                      </tr>
+                    ));
+                  })}
+                </tbody>
+              </table>
+              {daftar.length > 300 && <p className="p-3 text-center text-xs text-stone-400">…dan {daftar.length - 300} mitra lainnya (pakai pencarian).</p>}
+            </div>
           </motion.div>
         ) : (
           <motion.div key="form" className="space-y-4">
             <ol className="space-y-1.5 text-sm text-stone-600">
-              <li>1. Unduh <button className="font-semibold text-brand-700 underline" onClick={() => unduhFile('/mitra-impor/contoh').catch((e) => beritahu('galat', e.message))}>contoh file Excel</button>, atau pakai file Anda sendiri (Excel .xlsx atau CSV).</li>
-              <li>2. Pastikan baris pertama berisi judul kolom. Minimal ada kolom <b>Nama</b>.</li>
-              <li>3. Kolom lain yang dikenali: SOBAT ID, NIK, Jenis Kelamin, Pekerjaan, Alamat, Kecamatan, Desa, No HP, Email, Bank, No Rekening, Status, Catatan.</li>
+              <li>1. Unduh <button className="font-semibold text-brand-700 underline" onClick={() => unduhFile('/mitra-impor/contoh').catch((e) => beritahu('galat', e.message))}>contoh file Excel</button>, atau pakai file Anda sendiri (Excel .xlsx atau CSV, mis. ekspor mitra dari SOBAT).</li>
+              <li>2. Pastikan ada baris judul kolom. Minimal ada kolom <b>Nama</b>; sebaiknya ada <b>SOBAT ID</b>.</li>
+              <li>3. Tekan <b>Lihat pratinjau</b> untuk melihat mitra yang akan ditambah dan diperbarui sebelum disimpan.</li>
             </ol>
             <AreaUnggah terima=".xlsx,.csv" file={file} pilih={setFile} teks="Pilih file Excel (.xlsx) atau CSV (.csv)" />
           </motion.div>

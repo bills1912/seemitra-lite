@@ -56,3 +56,8 @@ Keamanan (lihat `docs/PERBAIKAN-KEAMANAN.md`):
 - Permintaan POST/PUT/DELETE harus berasal dari halaman aplikasi sendiri (cek Origin di `server/index.ts`). Domain baru → tambahkan ke `ALAMAT_APLIKASI`.
 
 - **Versi**: ubah `"version"` di `package.json` → chip di kaki halaman (`src/components/ChipVersi.tsx`) dan `versi` di `/api/master/info` (Master Admin). Naikkan setiap rilis yang terlihat pengguna.
+
+## Impor mitra
+- Dua langkah: `POST /api/mitra-impor` dengan `pratinjau=1` menjalankan impor di dalam transaksi lalu ROLLBACK (hasil persis sama), baru diterapkan tanpa `pratinjau`.
+- Pencocokan: SOBAT ID → NIK → nama (hanya bila baris tanpa SOBAT ID/NIK dan mitra lama juga tanpa SOBAT ID). Jangan cocokkan lewat nama saja: banyak mitra senama.
+- Kolom kosong tidak menimpa; NIK/rekening tampil tersamar di pratinjau. Kecamatan/desa dari ekspor SOBAT dibersihkan dari kode "(070) ".
