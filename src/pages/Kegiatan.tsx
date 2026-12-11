@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArchiveRestore, CalendarDays, CheckSquare, Copy, Pencil, Plus, Repeat, Trash2, Users, Wallet } from 'lucide-react';
-import { api, segarkan } from '../lib/api';
+import { api, ApiError, segarkan } from '../lib/api';
 import type { Kegiatan } from '../lib/types';
 import { useAksi, usePengaturan, useSaya, useStatusPok } from '../lib/hooks';
 import { JendelaPilihPok, RingkasPok, TombolPilihPok } from '../components/Pok';
@@ -219,6 +219,7 @@ export function HalamanKegiatan() {
 type IsiForm = Partial<Kegiatan> & { pola?: 'sekali' | 'bulanan'; tahun?: number; bulan_dari?: number; bulan_sampai?: number; hari_mulai?: number; hari_selesai?: number; jeda_bayar?: number; selang?: number };
 
 export function FormKegiatan({ data, tutup, setelahBaru }: { data: Partial<Kegiatan> | null; tutup: () => void; setelahBaru?: (id: number) => void }) {
+  const { konfirmasi } = useUmpan();
   const { data: atur } = usePengaturan();
   const jeda = atur?.jeda_pembayaran ?? 1;
   const [f, setF] = useState<IsiForm>({});
@@ -250,7 +251,16 @@ export function FormKegiatan({ data, tutup, setelahBaru }: { data: Partial<Kegia
   const tarifBerubah = edit && JSON.stringify(data?.tarif ?? {}) !== JSON.stringify(Object.fromEntries(Object.entries(f.tarif ?? {}).filter(([, v]) => v > 0)));
   const simpan = useAksi(
     (v: IsiForm): Promise<{ id?: number; jumlah?: number; ikutDiubah?: number }> => {
-      if (v.id) return api.put(`/kegiatan/${v.id}`, { ...v, bulan_honor: bulanBayar, terapkan_tarif: tarifBerubah && terapkan, terapkan_seri: !!v.seri_id && terapkanSeri });
+      if (v.id) {
+        const isi = { ...v, bulan_honor: bulanBayar, terapkan_tarif: tarifBerubah && terapkan, terapkan_seri: !!v.seri_id && terapkanSeri };
+        return api.put<{ id?: number; ikutDiubah?: number }>(`/kegiatan/${v.id}`, isi).catch(async (e) => {
+          // SPK/BAST sudah terbit → minta persetujuan sadar sebelum MAK/tarif petugas ikut berubah
+          if (!(e instanceof ApiError) || e.data?.kode !== 'DOKUMEN_TERBIT') throw e;
+          const ok = await konfirmasi({ judul: 'SPK/BAST sudah dibuat', pesan: <div className="space-y-2"><p>{e.message}</p><p>Tetap simpan perubahan ini?</p></div>, tombol: 'Tetap simpan', bahaya: true });
+          if (!ok) throw new Error('Perubahan dibatalkan — SPK/BAST yang sudah terbit tetap aman.');
+          return api.put<{ id?: number; ikutDiubah?: number }>(`/kegiatan/${v.id}`, { ...isi, izinkan_ubah_terbit: true });
+        });
+      }
       if (bulanan) return api.post('/kegiatan', { ...v, pola: 'bulanan' });
       return api.post('/kegiatan', { ...v, pola: 'sekali', bulan_honor: bayarManual ? v.bulan_honor : undefined });
     },

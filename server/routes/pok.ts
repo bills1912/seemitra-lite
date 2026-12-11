@@ -84,7 +84,7 @@ function rapikanUrl(masukan: string): string {
   return `${u.protocol}//${u.host}`;
 }
 
-class GagalAutoPok extends GagalError { kode?: string }
+class GagalAutoPok extends GagalError {}
 const MAKS_RESPON = 8 * 1024 * 1024;
 /** satker: identitas satker yang dikirim (bawaan: satker aktif; null = tanpa satker, untuk uji sambungan) */
 async function panggil<T>(s: { url: string; kunci: string }, jalur: string, opsi: { method?: string; body?: unknown; form?: FormData; batasMs?: number; satker?: Satker | null } = {}): Promise<T> {
@@ -206,6 +206,32 @@ export function jadwalkanSinkron() {
   }, 20_000).unref());
 }
 
+/* ---------- revisi POK: sambungkan ulang rincian yang kuncinya hilang ----------
+   Auto POK menjaga item_key tetap sama antar revisi, tetapi rincian yang dipindah/diubah besar bisa
+   mendapat kunci baru. Kegiatan (terutama yang SPK/BAST-nya sudah terbit) tidak boleh kehilangan
+   sambungannya: cari rincian dengan MAK + uraian yang sama di POK berlaku, lalu perbarui HANYA pok_item.
+   MAK, tarif, volume, dan honor kegiatan tidak pernah diubah oleh unggahan/revisi POK. */
+const rapikan = (t: unknown) => String(t ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+export function sambungUlangPok(tahun: number, baris: Anggaran['baris'], oleh = 'Sistem'): number {
+  if (!baris.length) return 0;
+  const ada = new Set(baris.map((b) => b.key));
+  const detail = baris.filter((b) => b.level === 'detail');
+  const yatim = db.prepare(`SELECT id, nama, pok_item, pok_info FROM kegiatan
+    WHERE dihapus IS NULL AND pok_item IS NOT NULL AND substr(bulan_honor, 1, 4) = ?`).all(String(tahun)) as { id: number; nama: string; pok_item: string; pok_info: string | null }[];
+  let n = 0;
+  for (const k of yatim) {
+    if (ada.has(k.pok_item)) continue;
+    const info = k.pok_info ? JSON.parse(k.pok_info) as { mak?: string; uraian?: string; harga?: number } : {};
+    let calon = detail.filter((b) => info.mak && b.mak === info.mak && rapikan(b.uraian) === rapikan(info.uraian));
+    if (calon.length !== 1) calon = detail.filter((b) => info.mak && b.mak === info.mak && info.harga != null && b.harga === info.harga);
+    if (calon.length !== 1) continue;
+    db.prepare('UPDATE kegiatan SET pok_item = ? WHERE id = ?').run(calon[0].key, k.id);
+    catat(oleh, 'Sambung ulang rincian POK', `${k.nama}: rincian POK berpindah setelah revisi (MAK ${info.mak})`);
+    n++;
+  }
+  return n;
+}
+
 /* ---------- rute ---------- */
 /** Status sambungan (semua pengguna — supaya tombol "Pilih dari POK" tampil bila terhubung) */
 pok.get('/pok/status', async (c) => {
@@ -263,6 +289,7 @@ pok.get('/pok/anggaran', batasAnggaran, async (c) => {
   const s = wajibSambungan();
   const tahun = tahunDari(c.req.query('tahun')) ?? new Date().getFullYear();
   const data = await denganTembolok(kunciTembolok('anggaran', tahun), () => panggil<Anggaran>(s, `/anggaran?tahun=${tahun}`));
+  if (sambungUlangPok(tahun, data.baris)) jadwalkanSinkron();
   const pakai: Record<string, { jumlah: number; volume: number; kegiatan: string[] }> = {};
   for (const p of hitungPemakaian(tahun)) {
     const g = (pakai[p.key] ??= { jumlah: 0, volume: 0, kegiatan: [] });
@@ -289,6 +316,13 @@ pok.post('/pok/impor', wajibAdmin, async (c) => {
   if (form?.get('tetapkan') === 'ya') kirim.append('tetapkan', 'ya');
   const hasil = await panggil<{ id: number; nama: string; ditetapkan: string | null; perubahan: Record<string, number> }>(s, '/impor', { form: kirim, batasMs: 90_000 });
   bersihkanTembolok();
+  // POK langsung ditetapkan → sambungkan ulang rincian yang berpindah agar pemakaian honor tetap tercatat
+  if (hasil.ditetapkan) {
+    for (const tahun of [new Date().getFullYear(), new Date().getFullYear() + 1]) {
+      const a = await panggil<Anggaran>(s, `/anggaran?tahun=${tahun}`).catch(() => null);
+      if (a?.baris.length && sambungUlangPok(tahun, a.baris, p.nama)) jadwalkanSinkron();
+    }
+  }
   catat(p.nama, hasil.ditetapkan ? 'Unggah & tetapkan POK ke Auto POK' : 'Unggah POK ke Auto POK (draf)', `${f.name.slice(0, 80)} → ${hasil.nama}`);
   return c.json(hasil);
 });

@@ -157,7 +157,7 @@ export function DetailKegiatan() {
               </thead>
               <tbody className="divide-y divide-stone-100">
                 <AnimatePresence initial={false}>
-                  {tampil.map((p) => <BarisPetugas key={p.id} p={p} sbml={sbml} ambang={ambang} bulan={k.bulan_kegiatan} hapus={() => hapusPetugas(p)}
+                  {tampil.map((p) => <BarisPetugas key={p.id} p={p} tarifKegiatan={k.tarif} sbml={sbml} ambang={ambang} bulan={k.bulan_kegiatan} hapus={() => hapusPetugas(p)}
                     dipilih={terpilih.has(p.id)} pilih={() => setTerpilih((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} />)}
                 </AnimatePresence>
               </tbody>
@@ -287,7 +287,7 @@ function ResetPetugasSeri({ buka, tutup, ini, sisa, total, punyaPetugas, bulanIn
 }
 
 /* ---------------------------- Satu baris petugas dengan isian langsung ---------------------------- */
-function BarisPetugas({ p, sbml, ambang, bulan, hapus, dipilih, pilih }: { p: Petugas; sbml: PetaSbml; ambang: number; bulan: string; hapus: () => void; dipilih: boolean; pilih: () => void }) {
+function BarisPetugas({ p, tarifKegiatan, sbml, ambang, bulan, hapus, dipilih, pilih }: { p: Petugas; tarifKegiatan: Record<string, number>; sbml: PetaSbml; ambang: number; bulan: string; hapus: () => void; dipilih: boolean; pilih: () => void }) {
   const { data: atur } = usePengaturan();
   const { konfirmasi } = useUmpan();
   const [tersimpan, setTersimpan] = useState(false);
@@ -338,7 +338,7 @@ function BarisPetugas({ p, sbml, ambang, bulan, hapus, dipilih, pilih }: { p: Pe
         </div>
       </td>
       <td className="px-2 py-2.5">
-        <Pilihan kecil nilai={p.peran} ubah={(v) => v !== p.peran && ubah({ peran: v })} opsi={[...new Set([...(atur?.daftar_peran ?? []), p.peran])]} className="w-fit" />
+        <Pilihan kecil nilai={p.peran} ubah={(v) => v !== p.peran && ubah({ peran: v, tarif: tarifKegiatan[v] ?? p.tarif })} opsi={[...new Set([...(atur?.daftar_peran ?? []), p.peran])]} className="w-fit" />
       </td>
       <td className="px-2 py-2.5"><SelLangsung nilai={p.volume} simpan={(v) => ubah({ volume: v })} /></td>
       <td className="px-2 py-2.5"><SelLangsung nilai={p.tarif} uang simpan={(v) => ubah({ tarif: v })} /></td>
@@ -426,9 +426,15 @@ function PilihPetugas({ buka, tutup, kegiatan: k }: { buka: boolean; tutup: () =
   const nanti = (m: Kandidat) => sekarang(m) + honorBaru;
   const status = (m: Kandidat) => statusSbml(nanti(m), batas, ambang);
 
-  const daftar = useMemo(() => (data?.mitra ?? []).filter((m) =>
-    (!sembunyi || !(m.peran_di_sini ?? '').split(',').includes(peran)) &&
-    (!q || cocok(`${m.nama} ${m.sobat_id ?? ''} ${m.kecamatan ?? ''} ${m.desa ?? ''}`, q))), [data, q, sembunyi, peran]);
+  // urutkan "unggulan dulu" (skor penilaian dari kegiatan sebelumnya, menu Progres)
+  const [unggulDulu, setUnggulDulu] = useState(false);
+  const daftar = useMemo(() => {
+    const d = (data?.mitra ?? []).filter((m) =>
+      (!sembunyi || !(m.peran_di_sini ?? '').split(',').includes(peran)) &&
+      (!q || cocok(`${m.nama} ${m.sobat_id ?? ''} ${m.kecamatan ?? ''} ${m.desa ?? ''}`, q)));
+    return unggulDulu ? [...d].sort((a, b) => (b.skor_nilai ?? -1) - (a.skor_nilai ?? -1)) : d;
+  }, [data, q, sembunyi, peran, unggulDulu]);
+  const adaNilai = (data?.mitra ?? []).some((m) => m.skor_nilai !== null);
 
   /** Popup peringatan dini: honor mitra mendekati / melebihi SBML peran ini di bulan kegiatan */
   const peringatan = async (calon: Kandidat[]) => {
@@ -514,6 +520,7 @@ function PilihPetugas({ buka, tutup, kegiatan: k }: { buka: boolean; tutup: () =
       ) : <>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
         <Kotak aktif={sembunyi} ubah={setSembunyi} label={<span className="text-xs">Sembunyikan yang sudah jadi {peran}</span>} />
+        {adaNilai && <Kotak aktif={unggulDulu} ubah={setUnggulDulu} label={<span className="text-xs">Mitra <b>unggulan</b> dulu</span>} />}
         <button className="font-semibold text-brand-700 hover:underline" onClick={pilihSemua}>Pilih semua yang tampil ({daftar.length})</button>
         {dipilih.size > 0 && <button className="font-semibold hover:underline" onClick={() => setDipilih(new Set())}>Kosongkan pilihan</button>}
       </div>
@@ -532,6 +539,12 @@ function PilihPetugas({ buka, tutup, kegiatan: k }: { buka: boolean; tutup: () =
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate text-sm font-semibold text-stone-800">{m.nama}</span>
+                      {m.skor_nilai !== null && (
+                        <span title={`Rata-rata skor kinerja dari ${m.jumlah_nilai} kegiatan (kecepatan & frekuensi submit)`}
+                          className={cx('inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold', m.skor_nilai >= 75 ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-600')}>
+                          ★ {m.skor_nilai.toLocaleString('id-ID')}
+                        </span>
+                      )}
                       {m.peran_di_sini && <Lencana warna="brand">sudah {m.peran_di_sini}</Lencana>}
                       {m.bentrok > 0 && <Lencana warna="kuning">{m.bentrok} kegiatan bersamaan</Lencana>}
                       {st === 'dekat' && <Lencana warna="kuning">mendekati SBML</Lencana>}
@@ -575,27 +588,148 @@ function PilihPetugas({ buka, tutup, kegiatan: k }: { buka: boolean; tutup: () =
   );
 }
 
+type RincianImporTugas = {
+  aksi: 'baru' | 'ubah' | 'sama' | 'hapus' | 'tetap' | 'tidak_ketemu' | 'lewati'; baris: number[]; nama: string; sobat_id: string | null; peran: string | null;
+  volume?: number; tarif?: number; volumeLama?: number; tarifLama?: number; catatan?: string; lewatSbml?: { honor: number; batas: number }; mitraBaru?: boolean;
+};
+type HasilImporTugas = {
+  pratinjau: boolean; total: number; dipakai: number; volumeDariBaris: boolean; kolom: string[];
+  ringkas: { baru: number; ubah: number; sama: number; hapus: number; tetap: number; tidak_ketemu: number; lewati: number; mitraBaru: number; lewatSbml: number };
+  kegiatanFile: { nilai: string; jumlah: number }[]; kegiatanDipilih: string | null;
+  posisi: { asli: string; jumlah: number; peran: string | null }[]; daftarPeran: string[]; rincian: RincianImporTugas[];
+};
+const LABEL_KOLOM_TUGAS: Record<string, string> = { nama: 'Nama', sobat_id: 'Sobat ID', email: 'Email', nik: 'NIK', peran: 'Posisi', volume: 'Volume', tarif: 'Tarif', kegiatan: 'Kegiatan', kecamatan: 'Kecamatan', desa: 'Desa', no_hp: 'No HP', catatan: 'Wilayah/catatan' };
+
+/** Impor alokasi petugas (mis. hasil alokasi aplikasi Manajemen Mitra BPS): pratinjau → terapkan. */
 function ImporPetugas({ buka, tutup, kegiatan: k }: { buka: boolean; tutup: () => void; kegiatan: Kegiatan }) {
+  const { beritahu } = useUmpan();
   const [file, setFile] = useState<File | null>(null);
-  const [hasil, setHasil] = useState<{ masuk: number; tidakKetemu: string[] } | null>(null);
-  const kirim = useAksi((f: File) => kirimFile<{ masuk: number; tidakKetemu: string[] }>(`/kegiatan/${k.id}/petugas-impor`, f), { setelah: (r) => setHasil(r) });
-  useEffect(() => { if (!buka) { setFile(null); setHasil(null); } }, [buka]);
+  const [opsi, setOpsi] = useState({ peta: {} as Record<string, string>, kegiatanFile: '', tambahMitra: false, gantiSemua: false });
+  const [pratinjau, setPratinjau] = useState<HasilImporTugas | null>(null);
+  const [hasil, setHasil] = useState<HasilImporTugas | null>(null);
+  const [tab, setTab] = useState<RincianImporTugas['aksi']>('baru');
+  const [cari, setCari] = useState('');
+  const isian = (o: typeof opsi, lihat: boolean) => ({
+    ...(lihat ? { pratinjau: '1' } : {}), peta_peran: JSON.stringify(o.peta), kegiatan_file: o.kegiatanFile,
+    tambah_mitra: o.tambahMitra ? '1' : '', ganti_semua: o.gantiSemua ? '1' : '',
+  });
+  const lihat = useAksi((o: typeof opsi) => kirimFile<HasilImporTugas>(`/kegiatan/${k.id}/petugas-impor`, file!, isian(o, true)), {
+    setelah: (r) => {
+      setPratinjau(r);
+      if (r.kegiatanDipilih) setOpsi((o) => ({ ...o, kegiatanFile: r.kegiatanDipilih! }));
+      const urut: RincianImporTugas['aksi'][] = ['baru', 'ubah', 'tidak_ketemu', 'lewati', 'hapus', 'sama'];
+      setTab((t) => (r.rincian.some((x) => x.aksi === t) ? t : urut.find((a) => r.rincian.some((x) => x.aksi === a)) ?? 'baru'));
+    },
+  });
+  const terapkan = useAksi(() => kirimFile<HasilImporTugas>(`/kegiatan/${k.id}/petugas-impor`, file!, isian(opsi, false)), { setelah: (r) => setHasil(r) });
+  useEffect(() => { if (!buka) { setFile(null); setPratinjau(null); setHasil(null); setCari(''); setOpsi({ peta: {}, kegiatanFile: '', tambahMitra: false, gantiSemua: false }); } }, [buka]);
+  // setiap opsi berubah → pratinjau ulang
+  const ubahOpsi = (o: Partial<typeof opsi>) => { const baru = { ...opsi, ...o }; setOpsi(baru); if (pratinjau) lihat.mutate(baru); };
+
+  const r = pratinjau;
+  const daftar = (r?.rincian ?? []).filter((x) => x.aksi === tab && (!cari || cocok(`${x.nama} ${x.sobat_id ?? ''} ${x.catatan ?? ''}`, cari)));
+  const TAB: { nilai: RincianImporTugas['aksi']; label: string; jumlah: number }[] = r ? ([
+    { nilai: 'baru', label: 'Baru', jumlah: r.ringkas.baru }, { nilai: 'ubah', label: 'Diperbarui', jumlah: r.ringkas.ubah },
+    { nilai: 'tidak_ketemu', label: 'Tidak ditemukan', jumlah: r.ringkas.tidak_ketemu }, { nilai: 'lewati', label: 'Dilewati', jumlah: r.ringkas.lewati },
+    { nilai: 'hapus', label: 'Dihapus', jumlah: r.ringkas.hapus }, { nilai: 'tetap', label: 'Dipertahankan', jumlah: r.ringkas.tetap }, { nilai: 'sama', label: 'Tidak berubah', jumlah: r.ringkas.sama },
+  ] as const).filter((t) => t.jumlah || t.nilai === 'baru').map((t) => ({ ...t })) : [];
+
+  const kaki = hasil ? <Tombol onClick={tutup}>Selesai</Tombol>
+    : r ? <>
+        <Tombol varian="kedua" onClick={() => setPratinjau(null)}>Ganti file</Tombol>
+        <Tombol memuat={terapkan.isPending} disabled={lihat.isPending || !(r.ringkas.baru + r.ringkas.ubah + r.ringkas.hapus + r.ringkas.mitraBaru)} onClick={() => terapkan.mutate(undefined)} ikon={<Upload className="size-4" />}>
+          Terapkan ({r.ringkas.baru} baru, {r.ringkas.ubah} diperbarui{r.ringkas.hapus ? `, ${r.ringkas.hapus} dihapus` : ''})
+        </Tombol>
+      </>
+    : <><Tombol varian="kedua" onClick={tutup}>Batal</Tombol><Tombol disabled={!file} memuat={lihat.isPending} onClick={() => lihat.mutate(opsi)}>Lihat pratinjau</Tombol></>;
+
   return (
-    <Jendela buka={buka} tutup={tutup} judul="Impor petugas dari Excel / CSV" sub={k.nama}
-      kaki={hasil ? <Tombol onClick={tutup}>Selesai</Tombol> : <><Tombol varian="kedua" onClick={tutup}>Batal</Tombol><Tombol disabled={!file} memuat={kirim.isPending} onClick={() => file && kirim.mutate(file)} ikon={<Upload className="size-4" />}>Impor</Tombol></>}>
+    <Jendela buka={buka} tutup={tutup} lebar={r && !hasil ? 'max-w-5xl' : 'max-w-lg'} judul="Impor alokasi petugas" sub={hasil ? k.nama : r ? `Pratinjau — belum ada yang disimpan · ${k.nama}` : k.nama} kaki={kaki}>
       {hasil ? (
-        <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
-          <p className="text-center text-lg"><b className="text-3xl text-brand-700">{hasil.masuk}</b><br />petugas berhasil ditambahkan / diperbarui</p>
-          {hasil.tidakKetemu.length > 0 && (
-            <div className="mt-4 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
-              <b>{hasil.tidakKetemu.length} nama tidak ditemukan</b> di daftar mitra (tambahkan dulu di menu Mitra):
-              <p className="mt-1 text-amber-800">{hasil.tidakKetemu.join(', ')}</p>
-            </div>
-          )}
+        <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="grid grid-cols-3 gap-3 text-center">
+          {[['Petugas baru', hasil.ringkas.baru, 'text-brand-700'], ['Diperbarui', hasil.ringkas.ubah, 'text-sky-700'], ['Dihapus', hasil.ringkas.hapus, 'text-rose-600']].map(([l, n, w]) => (
+            <div key={l as string} className="rounded-2xl bg-stone-50 p-4"><div className={cx('text-3xl font-extrabold', w as string)}>{n}</div><div className="text-sm text-stone-500">{l}</div></div>
+          ))}
+          {hasil.ringkas.mitraBaru > 0 && <p className="col-span-3 text-sm text-stone-600">{hasil.ringkas.mitraBaru} mitra baru ditambahkan ke daftar mitra.</p>}
         </motion.div>
+      ) : r ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-5">
+            {[['Baru', r.ringkas.baru, 'text-brand-700'], ['Diperbarui', r.ringkas.ubah, 'text-sky-700'], ['Tidak berubah', r.ringkas.sama, 'text-stone-500'], ['Tidak ditemukan', r.ringkas.tidak_ketemu, 'text-amber-600'], ['Dilewati', r.ringkas.lewati, 'text-rose-600']].map(([l, n, w]) => (
+              <div key={l as string} className="rounded-2xl bg-stone-50 p-3"><div className={cx('text-2xl font-extrabold', w as string)}>{(n as number).toLocaleString('id-ID')}</div><div className="text-xs text-stone-500">{l}</div></div>
+            ))}
+          </div>
+          <p className="text-xs text-stone-500">
+            {r.dipakai.toLocaleString('id-ID')} dari {r.total.toLocaleString('id-ID')} baris dipakai · kolom dikenali: {r.kolom.map((x) => LABEL_KOLOM_TUGAS[x] ?? x).join(', ')}.
+            {r.volumeDariBaris && <b className="text-stone-700"> Tidak ada kolom volume — volume = jumlah baris (wilayah/assignment) tiap petugas.</b>}
+            {r.ringkas.lewatSbml > 0 && <b className="text-rose-600"> {r.ringkas.lewatSbml} petugas akan melebihi SBML.</b>}
+          </p>
+
+          <div className="grid gap-3 lg:grid-cols-2">
+            <div className="rounded-2xl border border-stone-100 p-3">
+              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-500">Posisi di file → peran</div>
+              <div className="max-h-40 space-y-1.5 overflow-y-auto">
+                {r.posisi.map((p) => (
+                  <div key={p.asli} className="flex items-center gap-2 text-sm">
+                    <span className="min-w-0 flex-1 truncate text-stone-700">{p.asli || <i className="text-stone-400">(kosong)</i>} <span className="text-xs text-stone-400">· {p.jumlah} baris</span></span>
+                    <Pilihan kecil nilai={opsi.peta[p.asli] ?? p.peran ?? '-'} ubah={(v) => ubahOpsi({ peta: { ...opsi.peta, [p.asli]: v } })}
+                      opsi={[{ nilai: '-', label: 'Lewati' }, ...r.daftarPeran.map((x) => ({ nilai: x, label: x }))]} className="w-36" />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2.5 rounded-2xl border border-stone-100 p-3">
+              {r.kegiatanFile.length > 1 && (
+                <Kolom label="File berisi beberapa kegiatan — impor yang mana?">
+                  <Pilihan nilai={opsi.kegiatanFile} ubah={(v) => ubahOpsi({ kegiatanFile: v })} opsi={r.kegiatanFile.map((x) => ({ nilai: x.nilai, label: `${x.nilai} (${x.jumlah} baris)` }))} />
+                </Kolom>
+              )}
+              <Kotak aktif={opsi.tambahMitra} ubah={(v) => ubahOpsi({ tambahMitra: v })} label={<span className="text-sm">Tambahkan petugas yang <b>belum terdaftar</b> ke daftar mitra</span>} />
+              <Kotak aktif={opsi.gantiSemua} ubah={(v) => ubahOpsi({ gantiSemua: v })} label={<span className="text-sm"><b>Ganti seluruh alokasi</b> — petugas yang tidak ada di file dihapus (kecuali yang SPK/BAST-nya sudah terbit)</span>} />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmen id="tab-impor-tugas" kecil nilai={tab} ubah={setTab} opsi={TAB} />
+            <KotakCari nilai={cari} ubah={setCari} placeholder="Cari nama / Sobat ID…" className="min-w-0 flex-1" />
+            {lihat.isPending && <span className="text-xs text-stone-400">Memperbarui pratinjau…</span>}
+          </div>
+          <div className="max-h-96 overflow-auto rounded-2xl border border-stone-100">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-stone-50 text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+                <tr>
+                  <th className="w-20 px-3 py-2">Baris data</th><th className="px-3 py-2">Nama</th><th className="px-3 py-2">Sobat ID</th><th className="px-3 py-2">Peran</th>
+                  <th className="px-3 py-2 text-right">Volume</th><th className="px-3 py-2 text-right">Tarif</th><th className="px-3 py-2 text-right">Honor</th><th className="px-3 py-2">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {!daftar.length && <tr><td colSpan={8} className="p-6 text-center text-stone-400">Tidak ada baris.</td></tr>}
+                {daftar.slice(0, 400).map((x, i) => (
+                  <tr key={`${x.baris[0] ?? 'h'}-${i}`} className={cx('align-top', x.lewatSbml && 'bg-rose-50/60')}>
+                    <td className="px-3 py-2 tabular-nums text-stone-400">{x.baris.length ? (x.baris.length > 1 ? `${x.baris[0]} +${x.baris.length - 1}` : x.baris[0]) : '—'}</td>
+                    <td className="px-3 py-2 font-semibold text-stone-800">{x.nama || '(tanpa nama)'}{x.mitraBaru && <Lencana warna="brand" className="ml-1.5">mitra baru</Lencana>}</td>
+                    <td className="px-3 py-2 tabular-nums text-stone-600">{x.sobat_id ?? '—'}</td>
+                    <td className="px-3 py-2 text-stone-600">{x.peran ?? '—'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{x.volumeLama !== undefined && x.volumeLama !== x.volume && <span className="mr-1 text-rose-500 line-through">{angka(x.volumeLama)}</span>}{x.volume !== undefined ? angka(x.volume) : '—'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{x.tarifLama !== undefined && x.tarifLama !== x.tarif && <span className="mr-1 text-rose-500 line-through">{rupiah(x.tarifLama)}</span>}{x.tarif !== undefined ? rupiah(x.tarif) : '—'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums font-semibold">{x.volume !== undefined && x.tarif !== undefined ? rupiah(x.volume * x.tarif) : '—'}</td>
+                    <td className="px-3 py-2 text-xs text-stone-500">{x.lewatSbml ? <span className="font-semibold text-rose-600">Melebihi SBML {x.peran}: {rupiah(x.lewatSbml.honor)} / {rupiah(x.lewatSbml.batas)}. </span> : null}{x.catatan}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {daftar.length > 400 && <p className="p-3 text-center text-xs text-stone-400">…dan {daftar.length - 400} lainnya (pakai pencarian).</p>}
+          </div>
+        </div>
       ) : (
         <div className="space-y-4 text-sm text-stone-600">
-          <p>File Excel atau CSV cukup berisi kolom <b>Nama</b> (atau <b>SOBAT ID</b>), <b>Peran</b>, dan <b>Volume</b>. Nama harus sama dengan nama di daftar mitra. Tarif diambil dari tarif kegiatan.</p>
+          <p>Unggah hasil alokasi petugas, mis. ekspor dari aplikasi <b>Manajemen Mitra BPS</b>, atau file Anda sendiri. Kolom yang dikenali: <b>Sobat ID</b>, Email, NIK, Nama, <b>Posisi/Peran</b>, Volume/Beban kerja, Tarif/Honor satuan, Kegiatan/Survei, dan wilayah tugas.</p>
+          <ul className="list-disc space-y-1 pl-5 text-stone-500">
+            <li>Posisi seperti “Pencacah/Mitra Pendataan”, “Pengawas”, “Pengolahan” dipetakan otomatis ke peran (bisa diubah di pratinjau).</li>
+            <li>Satu petugas di banyak baris (mis. per wilayah tugas) digabung; bila tidak ada kolom volume, volume = jumlah baris.</li>
+            <li>Tarif kosong → memakai tarif kegiatan untuk peran tsb. Ada pratinjau sebelum disimpan.</li>
+          </ul>
+          <button className="font-semibold text-brand-700 underline" onClick={() => unduhFile('/kegiatan-impor/contoh').catch((e) => beritahu('galat', e.message))}>Unduh contoh file</button>
           <AreaUnggah terima=".xlsx,.csv" file={file} pilih={setFile} teks="Pilih file Excel (.xlsx) atau CSV (.csv)" />
         </div>
       )}

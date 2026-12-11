@@ -26,6 +26,7 @@ Integrasi Auto POK (`server/routes/pok.ts`, `src/components/Pok.tsx`):
 - Setiap panggilan ke Auto POK membawa `X-Satker-Kode` + `X-Satker-Nama`; Auto POK yang mengenali satkernya (404 `SATKER_TIDAK_ADA` bila belum ada). Admin satker hanya melihat status, memilih MAK, mengunggah PDF POK, dan mengirim pemakaian.
 - Kegiatan menyimpan `pok_item` (kunci tetap rincian POK, sama di setiap revisi) + `pok_info` (salinan angka saat dipilih).
 - Setiap POST/PUT/DELETE di rute data menjadwalkan sinkron pemakaian honor ke Auto POK (`jadwalkanSinkron`, digabung 20 detik).
+- Revisi POK TIDAK BOLEH mengubah MAK/tarif/volume/honor kegiatan. `sambungUlangPok()` hanya memperbarui `pok_item` bila kunci rincian hilang (dicocokkan MAK + uraian/harga). Kegiatan dengan `dokumen_terbit`: PUT kegiatan yang mengubah MAK/tarif petugas ditolak 409 `DOKUMEN_TERBIT` kecuali `izinkan_ubah_terbit`; propagasi seri melewati kegiatan yang sudah ber-SPK/BAST.
 
 Master Admin (`server/routes/master.ts`, repo `bills1912/master-admin-apps`):
 - `/api/master/*` dipanggil server Master Admin, ditandatangani HMAC-SHA256 dengan `MASTER_API_SECRET` (+ waktu ±5 menit, nonce sekali pakai). Kosong = mati (503). Dipasang SEBELUM `wajibLogin`.
@@ -40,6 +41,8 @@ Progres kegiatan & petugas (`server/routes/progres.ts`, `server/fasih.ts`, `src/
 - Halaman depan Progres dikelompokkan per RO. Urutan RO: `kegiatan.ro` (diatur manual) → dari kode MAK → `saranRo()` (tebakan dari nama kegiatan, harus dikonfirmasi lewat tombol Pakai). Acuan RO = `server/data/ro-pok-2026.json` (dari POK 2026; `alias` = singkatan survei seperti susenas, spkrt). Nanti akan ditambah lapisan Kedeputian di atas RO.
 - Kegiatan berulang = satu kartu Progres: digabung lewat `seri_id` (dibuat dengan pola berulang, `selang` 1/2/3/6 bulan) atau nama sama tanpa penanda periode (`namaTanpaPeriode`, mis. "Sakernas Triwulan I/II"). Label periode dari `labelPeriode()`. Halaman depan tanpa ringkasan gabungan; 6 kartu per halaman.
 - Progres per petugas hanya ada di dalam detail kegiatan (tab Per petugas), bukan menu/tab terpisah.
+- Tren & penilaian (`server/tren.ts`): `progres_petugas` = ringkasan per petugas untuk SETIAP impor (tidak dipangkas; impor lama dilengkapi dari `progres_baris` lewat `lengkapiImporLama`). `trenKegiatan()` → deret harian + indikasi belum_mulai/stagnan/lambat/lonjakan (ambang di `AMBANG`). `nilai_mitra` dihitung ulang setiap impor/hapus impor (`nilaiUlang`). Mitra unggulan = `/api/progres/unggulan` (umum/per Kedeputian; pemetaan SEMENTARA di `server/data/kedeputian.json`, ganti bila daftar resmi ada).
+- Pencocokan petugas ↔ mitra (`pencocokMitra`): email, lalu nama hanya bila unik.
 
 Struktur: `server/` (API Hono + SQLite), `src/pages/` (halaman React), `src/components/ui.tsx` (komponen dasar), `templates/` (template Word bawaan).
 
@@ -61,3 +64,7 @@ Keamanan (lihat `docs/PERBAIKAN-KEAMANAN.md`):
 - Dua langkah: `POST /api/mitra-impor` dengan `pratinjau=1` menjalankan impor di dalam transaksi lalu ROLLBACK (hasil persis sama), baru diterapkan tanpa `pratinjau`.
 - Pencocokan: SOBAT ID → NIK → nama (hanya bila baris tanpa SOBAT ID/NIK dan mitra lama juga tanpa SOBAT ID). Jangan cocokkan lewat nama saja: banyak mitra senama.
 - Kolom kosong tidak menimpa; NIK/rekening tampil tersamar di pratinjau. Kecamatan/desa dari ekspor SOBAT dibersihkan dari kode "(070) ".
+
+## Impor alokasi petugas
+- `POST /api/kegiatan/:id/petugas-impor` (+ `pratinjau=1`, `peta_peran` JSON posisi→peran, `kegiatan_file`, `tambah_mitra`, `ganti_semua`). Posisi dipetakan `petaPeranOtomatis()`; baris digabung per (mitra, peran); tanpa kolom volume → volume = jumlah baris. Ganti seluruh alokasi tidak menghapus mitra yang SPK/BAST-nya sudah terbit.
+- Ganti peran petugas (`PUT /api/petugas/:id`) → tarif ikut tarif kegiatan untuk peran baru bila tarif tidak dikirim.

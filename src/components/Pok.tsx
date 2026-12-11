@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, ChevronRight, Link2, RefreshCw, Wallet } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Link2, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
 import type { AnggaranPok, BarisPok, InfoPok, Kegiatan } from '../lib/types';
 import { useAnggaranPok } from '../lib/hooks';
 import { cocok, rupiah } from '../lib/format';
@@ -188,7 +188,7 @@ export function KartuPok({ k }: { k: Kegiatan }) {
         <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{(q.error as Error).message}</p>
       ) : !b ? (
         <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-          Rincian “{lama?.uraian ?? 'terpilih'}” <b>tidak ada lagi</b> di POK berlaku{q.data?.versi ? ` (${q.data.versi.nama})` : ''} — mungkin dihapus/dipindah saat revisi. Ubah kegiatan lalu pilih ulang dari POK.
+          Rincian “{lama?.uraian ?? 'terpilih'}” <b>tidak ditemukan</b> di POK berlaku{q.data?.versi ? ` (${q.data.versi.nama})` : ''} — mungkin dihapus atau diubah besar saat revisi. Data kegiatan, honor, dan SPK/BAST tidak terpengaruh. Bila perlu, ubah kegiatan lalu pilih ulang dari POK.
         </p>
       ) : (
         <div className="space-y-3 text-sm">
@@ -220,6 +220,11 @@ export function KartuPok({ k }: { k: Kegiatan }) {
           )}
         </div>
       )}
+      {(k.dokumen_terbit?.spk || k.dokumen_terbit?.bast) ? (
+        <p className="mt-3 flex gap-2 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-900"><ShieldCheck className="size-4 shrink-0" />
+          SPK/BAST sudah dibuat ({k.dokumen_terbit.spk ?? 0} SPK, {k.dokumen_terbit.bast ?? 0} BAST). Revisi atau unggahan POK baru <b>tidak mengubah</b> MAK ({k.mak ?? '—'}), tarif, volume, maupun honor kegiatan ini — angka di atas hanya pembanding anggaran.
+        </p>
+      ) : null}
       <Link to="/pengaturan?tab=pok" className="mt-3 inline-block text-xs font-semibold text-stone-400 hover:text-brand-700">Pengaturan integrasi POK →</Link>
     </Kartu>
   );

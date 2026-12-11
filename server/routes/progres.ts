@@ -24,6 +24,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { hitungNilaiKegiatan, kedeputianDariRo, KEDEPUTIAN, lengkapiImporLama, simpanPetugasImpor, trenKegiatan, type KomponenNilai } from '../tren.ts';
+
 export const progres = new Hono<Env>();
 
 /* ================= Kategori status (berlaku untuk survei apa pun) ================= */
@@ -179,12 +181,25 @@ export function simpanImpor(kegiatanId: number, hasil: ReturnType<typeof uraiTab
     for (const b of hasil.baris) {
       st.run(idImpor, b.kode_wilayah, b.kode_kec, b.nama_kec, b.kode_desa, b.nama_desa, b.kode_sls, b.nama_sls, b.sub_sls, b.email, b.nama, b.peran, b.total, JSON.stringify(b.status));
     }
+    // ringkasan per petugas (disimpan untuk semua impor) → tren & deteksi belum turun lapangan
+    simpanPetugasImpor(idImpor, kegiatanId, hasil.kolomStatus.map(kategoriStatus), hasil.baris);
     // pangkas rincian impor lama (ringkasannya tetap untuk grafik tren)
     db.prepare(`DELETE FROM progres_baris WHERE impor_id IN (
       SELECT id FROM progres_impor WHERE kegiatan_id = ? AND id NOT IN (SELECT id FROM progres_impor WHERE kegiatan_id = ? ORDER BY id DESC LIMIT ${SIMPAN_RINCIAN}))`).run(kegiatanId, kegiatanId);
     return idImpor;
   });
+  nilaiUlang(kegiatanId);
   return { id, ringkasan };
+}
+
+/** Hitung ulang skor mitra kegiatan ini (dipanggil setelah impor / hapus impor). */
+export function nilaiUlang(kegiatanId: number) {
+  const k = db.prepare('SELECT id, nama, tanggal_mulai, tanggal_selesai FROM kegiatan WHERE id = ?').get(kegiatanId) as { id: number; nama: string; tanggal_mulai: string; tanggal_selesai: string } | undefined;
+  if (!k) return;
+  try {
+    lengkapiImporLama(k.id, kategoriStatus);
+    transaksi(() => hitungNilaiKegiatan(k, pencocokMitra()));
+  } catch (e) { console.error('[nilai mitra] gagal:', (e as Error).message); }
 }
 
 /* ================= Administrasi (SPK & BAST) ================= */
@@ -232,9 +247,12 @@ const idKegiatan = (v: string | undefined) => {
 };
 /** Pencocok petugas → data mitra (email dulu, lalu nama). Rekap Fasih sering berisi email sebagai "Nama". */
 function pencocokMitra() {
-  const mitra = db.prepare('SELECT id, nama, email FROM mitra').all() as { id: number; nama: string; email: string | null }[];
+  const mitra = db.prepare('SELECT id, nama, email FROM mitra WHERE dihapus IS NULL').all() as { id: number; nama: string; email: string | null }[];
   const lewatEmail = new Map(mitra.filter((m) => m.email).map((m) => [m.email!.toLowerCase().trim(), m]));
-  const lewatNama = new Map(mitra.map((m) => [m.nama.toLowerCase().trim(), m]));
+  // nama hanya dipakai bila unik (banyak mitra senama)
+  const jumlahNama = new Map<string, number>();
+  for (const m of mitra) { const n = m.nama.toLowerCase().trim(); jumlahNama.set(n, (jumlahNama.get(n) ?? 0) + 1); }
+  const lewatNama = new Map(mitra.filter((m) => jumlahNama.get(m.nama.toLowerCase().trim()) === 1).map((m) => [m.nama.toLowerCase().trim(), m]));
   return (email: string, nama: string) => (email && lewatEmail.get(email)) || lewatEmail.get(nama.toLowerCase().trim()) || lewatNama.get(nama.toLowerCase().trim()) || null;
 }
 const batasProgres = batasiPengguna('progres', 120, 60e3, 'Terlalu sering memuat data progres. Coba lagi sebentar lagi.');
@@ -396,6 +414,63 @@ progres.get('/progres/kegiatan/:id', batasProgres, (c) => {
   });
 });
 
+/** Tren progres per petugas (time series) + deteksi petugas yang terindikasi belum turun lapangan */
+progres.get('/progres/kegiatan/:id/tren', batasProgres, (c) => {
+  const k = idKegiatan(c.req.param('id'));
+  lengkapiImporLama(k.id, kategoriStatus);
+  const t = trenKegiatan({ id: k.id, tanggal_mulai: String(k.tanggal_mulai), tanggal_selesai: String(k.tanggal_selesai) });
+  const cari = pencocokMitra();
+  const petugas = t.petugas.map((p) => ({ ...p, mitra_id: cari(p.email ?? '', p.nama)?.id ?? null }));
+  catat(c.get('pengguna').nama, 'Lihat tren progres petugas', `${k.nama}: ${petugas.length} petugas`);
+  return c.json({ ...t, petugas, kegiatan: { id: k.id, nama: k.nama, tanggal_mulai: k.tanggal_mulai, tanggal_selesai: k.tanggal_selesai } });
+});
+
+/** Penilaian mitra pada satu kegiatan (urut skor) */
+progres.get('/progres/kegiatan/:id/nilai', batasProgres, (c) => {
+  const k = idKegiatan(c.req.param('id'));
+  if (!(db.prepare('SELECT 1 FROM nilai_mitra WHERE kegiatan_id = ? LIMIT 1').get(k.id)) && db.prepare('SELECT 1 FROM progres_impor WHERE kegiatan_id = ? LIMIT 1').get(k.id)) nilaiUlang(k.id);
+  const rows = (db.prepare(`SELECT n.mitra_id, n.peran, n.skor, n.komponen, n.dihitung, m.nama, m.sobat_id, m.kecamatan
+    FROM nilai_mitra n JOIN mitra m ON m.id = n.mitra_id WHERE n.kegiatan_id = ? ORDER BY n.skor DESC, m.nama`).all(k.id) as { komponen: string }[])
+    .map((r, i) => ({ ...r, peringkat: i + 1, komponen: JSON.parse(r.komponen) as KomponenNilai }));
+  return c.json({ nilai: rows, bobot: { kecepatan: 40, frekuensi: 30, volumeCepat: 30 } });
+});
+
+/** Mitra unggulan: rata-rata skor dari semua kegiatan yang dinilai — umum atau per Kedeputian */
+progres.get('/progres/unggulan', batasProgres, (c) => {
+  const tahun = Number(c.req.query('tahun')) || new Date().getFullYear();
+  const dep = c.req.query('kedeputian') || '';
+  const peran = c.req.query('peran') || '';
+  const rows = db.prepare(`SELECT n.mitra_id, n.peran, n.skor, k.id AS kegiatan_id, k.nama AS kegiatan, k.ro, k.mak, k.pok_info,
+      m.nama, m.sobat_id, m.kecamatan, m.status
+    FROM nilai_mitra n JOIN kegiatan k ON k.id = n.kegiatan_id JOIN mitra m ON m.id = n.mitra_id
+    WHERE k.dihapus IS NULL AND m.dihapus IS NULL AND (substr(k.tanggal_mulai,1,4) = ? OR substr(k.tanggal_selesai,1,4) = ?)`).all(String(tahun), String(tahun)) as
+    { mitra_id: number; peran: string; skor: number; kegiatan_id: number; kegiatan: string; ro: string | null; mak: string | null; pok_info: string | null; nama: string; sobat_id: string | null; kecamatan: string | null; status: string }[];
+  const peta = new Map<number, { mitra_id: number; nama: string; sobat_id: string | null; kecamatan: string | null; status: string; skor: number[]; kegiatan: { id: number; nama: string; skor: number; peran: string }[]; kedeputian: Set<string> }>();
+  for (const r of rows) {
+    const ro = r.ro ?? roDariMak(r.mak ?? (r.pok_info ? JSON.parse(r.pok_info).mak : null));
+    const d = kedeputianDariRo(ro);
+    if (dep && d?.kode !== dep) continue;
+    if (peran && r.peran !== peran) continue;
+    const g = peta.get(r.mitra_id) ?? { mitra_id: r.mitra_id, nama: r.nama, sobat_id: r.sobat_id, kecamatan: r.kecamatan, status: r.status, skor: [], kegiatan: [], kedeputian: new Set() };
+    g.skor.push(r.skor); g.kegiatan.push({ id: r.kegiatan_id, nama: r.kegiatan, skor: r.skor, peran: r.peran });
+    if (d) g.kedeputian.add(d.nama);
+    peta.set(r.mitra_id, g);
+  }
+  const daftar = [...peta.values()].map((g) => {
+    const rata = g.skor.reduce((a, b) => a + b, 0) / g.skor.length;
+    // sedikit penyesuaian: mitra yang dinilai di banyak kegiatan lebih meyakinkan
+    const nilai = rata * (0.85 + 0.15 * Math.min(1, g.skor.length / 3));
+    return { ...g, kedeputian: [...g.kedeputian], rata: Math.round(rata * 10) / 10, nilai: Math.round(nilai * 10) / 10, jumlahKegiatan: g.skor.length, skor: undefined };
+  }).sort((a, b) => b.nilai - a.nilai);
+  const ambangAtas = daftar.length ? daftar[Math.max(0, Math.ceil(daftar.length * 0.2) - 1)].nilai : 0;
+  catat(c.get('pengguna').nama, 'Lihat mitra unggulan', `${tahun}${dep ? ` · ${dep}` : ''}: ${daftar.length} mitra`);
+  return c.json({
+    tahun, kedeputianDipilih: dep || null,
+    kedeputian: KEDEPUTIAN.map(({ kode, nama }) => ({ kode, nama })),
+    mitra: daftar.map((m, i) => ({ ...m, peringkat: i + 1, unggulan: m.nilai >= Math.max(65, ambangAtas) })),
+  });
+});
+
 /** Impor manual file rekap (CSV/Excel) untuk satu kegiatan */
 progres.post('/progres/kegiatan/:id/impor', async (c) => {
   const k = idKegiatan(c.req.param('id'));
@@ -430,6 +505,7 @@ progres.delete('/progres/impor/:id', (c) => {
   const p = c.get('pengguna');
   if (p.peran !== 'admin' && i.diimpor_oleh !== p.nama) throw new GagalError('Hanya admin atau pengimpor yang dapat menghapus data impor ini.', 403);
   db.prepare('DELETE FROM progres_impor WHERE id = ?').run(id);
+  nilaiUlang((i as unknown as { kegiatan_id: number }).kegiatan_id);
   catat(p.nama, 'Hapus impor progres', `${i.kegiatan} (${i.waktu})`);
   return c.json({ ok: true });
 });

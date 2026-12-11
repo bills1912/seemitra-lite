@@ -24,6 +24,8 @@ export type Kegiatan = {
   pok_item?: string | null;
   /** salinan angka POK saat rincian dipilih — pembanding bila POK direvisi */
   pok_info?: InfoPok | null;
+  /** jumlah mitra yang SPK/BAST-nya sudah dibuat untuk kegiatan ini (hanya di detail) */
+  dokumen_terbit?: { spk?: number; bast?: number };
 };
 export type InfoPok = { mak: string | null; uraian: string | null; volume: number | null; satuan: string | null; harga: number | null; jumlah: number | null; versi: string | null; tahun: number | null };
 /** Satu baris rincian POK dari Auto POK (RO → komponen → subkomponen → akun → detail) */
@@ -46,6 +48,8 @@ export type Petugas = {
 export type Kandidat = {
   id: number; nama: string; sobat_id: string | null; kecamatan: string | null; desa: string | null; pekerjaan: string | null;
   peran_di_sini: string | null; bentrok: number; honor_peran: Record<string, number>;
+  /** rata-rata skor penilaian dari kegiatan sebelumnya (menu Progres) */
+  skor_nilai: number | null; jumlah_nilai: number;
 };
 
 export type Pengaturan = {

@@ -33,7 +33,7 @@ const app = new Hono<Env>();
 const PRODUKSI = process.env.NODE_ENV === 'production';
 
 app.onError((err, c) => {
-  if (err instanceof GagalError) return c.json({ pesan: err.message }, err.status as 400);
+  if (err instanceof GagalError) return c.json(err.kode ? { pesan: err.message, kode: err.kode } : { pesan: err.message }, err.status as 400);
   console.error(err);
   // detail galat hanya ditulis ke log server, tidak ditampilkan ke pengguna
   return c.json({ pesan: PRODUKSI ? 'Terjadi kesalahan pada server.' : 'Terjadi kesalahan pada server: ' + err.message }, 500);

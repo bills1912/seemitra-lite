@@ -18,9 +18,10 @@ import {
 } from '../lib/progres';
 import { BatangKategori, Cincin, JendelaImpor, LegendaKategori, TitikKategori } from '../components/Progres';
 import { useUmpan } from '../components/umpan';
+import { TabNilai, TabTren } from '../components/TrenPetugas';
 import { Kartu, Kolom, Kosong, KotakCari, Laci, Lencana, Masukan, Memuat, Paginasi, Saklar, Segmen, Tombol, cx } from '../components/ui';
 
-type Tab = 'ringkasan' | 'wilayah' | 'petugas' | 'administrasi' | 'riwayat';
+type Tab = 'ringkasan' | 'wilayah' | 'petugas' | 'tren' | 'nilai' | 'administrasi' | 'riwayat';
 /** Pilihan untuk melihat rincian: satu status asli dari file, atau satu kategori */
 type Sorot = { jenis: 'status'; indeks: number } | { jenis: 'kategori'; kategori: Kategori } | null;
 
@@ -98,18 +99,21 @@ export function ProgresKegiatan() {
 
           <div className="mb-4 overflow-x-auto">
             <Segmen id="tab-progres-kegiatan" nilai={tab} ubah={setTab} opsi={[
-              { nilai: 'ringkasan', label: 'Status' }, { nilai: 'petugas', label: 'Per petugas' }, { nilai: 'wilayah', label: 'Per wilayah' },
+              { nilai: 'ringkasan', label: 'Status' }, { nilai: 'petugas', label: 'Per petugas' }, { nilai: 'tren', label: 'Tren & deteksi' },
+              { nilai: 'nilai', label: 'Penilaian' }, { nilai: 'wilayah', label: 'Per wilayah' },
               { nilai: 'administrasi', label: 'Administrasi' }, { nilai: 'riwayat', label: 'Riwayat' }]} />
           </div>
 
           {tab === 'ringkasan' && <TabStatus d={d} baris={baris} pilih={setSorot} />}
           {tab === 'wilayah' && <TabWilayah d={d} baris={baris} sorot={sorot} setSorot={setSorot} />}
           {tab === 'petugas' && <TabPetugasKegiatan d={d} baris={baris} sorot={sorot} setSorot={setSorot} />}
+          {tab === 'tren' && <TabTren kegiatanId={k.id} />}
+          {tab === 'nilai' && <TabNilai kegiatanId={k.id} />}
           {tab === 'administrasi' && <TabAdministrasi d={d} />}
           {tab === 'riwayat' && <TabRiwayat d={d} />}
         </>
       )}
-      {tab !== 'administrasi' && tab !== 'riwayat' && <LaciSorot d={d} baris={baris} sorot={sorot} tutup={() => setSorot(null)} />}
+      {!['administrasi', 'riwayat', 'tren', 'nilai'].includes(tab) && <LaciSorot d={d} baris={baris} sorot={sorot} tutup={() => setSorot(null)} />}
       <JendelaImpor kegiatan={impor ? { id: k.id, nama: k.nama } : null} tutup={() => setImpor(false)} />
     </div>
   );

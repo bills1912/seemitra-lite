@@ -9,7 +9,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChartLineUp, CloudArrowDown } from '@phosphor-icons/react';
-import { ChevronDown, ChevronLeft, ChevronRight, FileSignature, Upload } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, FileSignature, Star, Upload } from 'lucide-react';
 import { api, queryClient } from '../lib/api';
 import { useAksi, useAnggaranPok, useSaya, useStatusPok } from '../lib/hooks';
 import { Pilihan } from '../components/pemilih';
@@ -30,6 +30,7 @@ export function Progres() {
     <div>
       <KepalaHalaman judul="Progres" sub="Daftar kegiatan per RO. Buka kegiatan untuk melihat progres pendataan, wilayah, petugas, dan administrasinya."
         aksi={<>
+          <Link to="/progres/unggulan"><Tombol varian="kedua" ikon={<Star className="size-4 text-amber-500" />}>Mitra unggulan</Tombol></Link>
           <div className="flex items-center gap-1 rounded-2xl bg-white p-1 shadow-lembut">
             <button onClick={() => atur('tahun', String(tahun - 1))} className="rounded-xl p-2 text-stone-500 hover:bg-stone-100" aria-label="Tahun sebelumnya"><ChevronLeft className="size-4" /></button>
             <span className="min-w-14 text-center text-sm font-bold text-stone-800">{tahun}</span>

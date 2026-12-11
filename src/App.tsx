@@ -15,6 +15,7 @@ import { Panduan } from './pages/Panduan';
 import { Progres } from './pages/Progres';
 import { ProgresKegiatan } from './pages/ProgresKegiatan';
 import { ProgresPetugas } from './pages/ProgresPetugas';
+import { ProgresUnggulan } from './pages/ProgresUnggulan';
 import { Kosong, Tombol } from './components/ui';
 import { Compass, Lock } from 'lucide-react';
 import { Link } from 'react-router';
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="/kegiatan" element={<HalamanKegiatan />} />
         <Route path="/kegiatan/:id" element={<DetailKegiatan />} />
         <Route path="/progres" element={<Fitur kode="progres"><Progres /></Fitur>} />
+        <Route path="/progres/unggulan" element={<Fitur kode="progres"><ProgresUnggulan /></Fitur>} />
         <Route path="/progres/:id" element={<Fitur kode="progres"><ProgresKegiatan /></Fitur>} />
         <Route path="/progres/:id/petugas/:kunci" element={<Fitur kode="progres"><ProgresPetugas /></Fitur>} />
         <Route path="/rekap" element={<Fitur kode="rekap"><Rekap /></Fitur>} />

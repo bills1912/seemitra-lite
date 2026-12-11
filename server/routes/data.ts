@@ -374,8 +374,9 @@ data.get('/kegiatan/:id', (c) => {
          FROM kegiatan k WHERE k.seri_id = ? AND k.dihapus IS NULL ORDER BY k.tanggal_mulai`,
       ).all(Number(k.seri_id))
     : null;
+  const terbit = db.prepare(`SELECT jenis, COUNT(DISTINCT mitra_id) n FROM dokumen_terbit WHERE kegiatan_id = ? GROUP BY jenis`).all(id) as { jenis: string; n: number }[];
   return c.json({
-    kegiatan: parsKegiatan(k),
+    kegiatan: { ...parsKegiatan(k), dokumen_terbit: Object.fromEntries(terbit.map((t) => [t.jenis, t.n])) },
     seri,
     petugas: petugas.map((p) => ({ ...p, honor_peran: per.get(Number(p.mitra_id)) ?? {} })),
     sbml: sbmlBulan(String(k.bulan_kegiatan)),
@@ -393,6 +394,8 @@ data.get('/kegiatan/:id/kandidat', (c) => {
     .prepare(
       `SELECT m.id, m.nama, m.sobat_id, m.kecamatan, m.desa, m.pekerjaan,
          (SELECT GROUP_CONCAT(p.peran) FROM penugasan p WHERE p.mitra_id = m.id AND p.kegiatan_id = ?) AS peran_di_sini,
+         (SELECT ROUND(AVG(n.skor), 1) FROM nilai_mitra n JOIN kegiatan kn ON kn.id = n.kegiatan_id WHERE n.mitra_id = m.id AND kn.dihapus IS NULL) AS skor_nilai,
+         (SELECT COUNT(*) FROM nilai_mitra n JOIN kegiatan kn ON kn.id = n.kegiatan_id WHERE n.mitra_id = m.id AND kn.dihapus IS NULL) AS jumlah_nilai,
          (SELECT COUNT(*) FROM penugasan p JOIN kegiatan k2 ON k2.id = p.kegiatan_id
             WHERE p.mitra_id = m.id AND k2.id <> ? AND k2.dihapus IS NULL
               AND k2.tanggal_mulai <= ? AND k2.tanggal_selesai >= ?) AS bentrok
@@ -437,7 +440,16 @@ data.put('/kegiatan/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const body = await c.req.json();
   const v = nilaiKegiatan(body);
-  const lama = db.prepare('SELECT tarif FROM kegiatan WHERE id = ?').get(id) as { tarif: string } | undefined;
+  const lama = db.prepare('SELECT tarif, mak FROM kegiatan WHERE id = ?').get(id) as { tarif: string; mak: string | null } | undefined;
+  // Kegiatan yang SPK/BAST-nya sudah terbit: MAK & tarif petugas dikunci agar dokumen tidak berubah diam-diam
+  // (mis. setelah POK direvisi lalu rincian dipilih ulang). Perubahan hanya bila pengguna menyetujui secara sadar.
+  const terbit = (db.prepare('SELECT COUNT(DISTINCT mitra_id) n FROM dokumen_terbit WHERE kegiatan_id = ?').get(id) as { n: number }).n;
+  if (terbit && lama && !body.izinkan_ubah_terbit) {
+    const makBerubah = (lama.mak ?? '') !== (v.mak ?? '');
+    if (makBerubah || body.terapkan_tarif) throw new GagalError(
+      `SPK/BAST kegiatan ini sudah dibuat untuk ${terbit} mitra. ${makBerubah ? `Kode MAK akan berubah (${lama.mak ?? '—'} → ${v.mak ?? '—'})` : 'Tarif petugas akan ikut berubah'}, sehingga SPK/BAST yang dicetak ulang tidak sama lagi dengan yang sudah ditandatangani.`,
+      409, 'DOKUMEN_TERBIT');
+  }
   transaksi(() => {
     db.prepare(`UPDATE kegiatan SET ${KOLOM_KEGIATAN.map((k) => `${k} = ?`).join(', ')}, diubah = datetime('now','localtime') WHERE id = ?`).run(
       ...KOLOM_KEGIATAN.map((k) => v[k]), id);
@@ -457,7 +469,8 @@ data.put('/kegiatan/:id', async (c) => {
     if (ini?.seri_id) {
       const r = db.prepare(
         `UPDATE kegiatan SET nama = ?, singkatan = ?, jenis = ?, satuan = ?, mak = ?, target_petugas = ?, tarif = ?, keterangan = ?, pok_item = ?, pok_info = ?, diubah = datetime('now','localtime')
-         WHERE seri_id = ? AND id <> ? AND tanggal_mulai > ? AND dihapus IS NULL`,
+         WHERE seri_id = ? AND id <> ? AND tanggal_mulai > ? AND dihapus IS NULL
+           AND id NOT IN (SELECT kegiatan_id FROM dokumen_terbit)`,
       ).run(v.nama, v.singkatan, v.jenis, v.satuan, v.mak, v.target_petugas, v.tarif, v.keterangan, v.pok_item, v.pok_info, ini.seri_id, id, ini.tanggal_mulai);
       ikutDiubah = Number(r.changes);
       // tarif petugas di bulan-bulan berikutnya ikut diperbarui (hanya yang masih memakai tarif lama)
@@ -466,13 +479,14 @@ data.put('/kegiatan/:id', async (c) => {
         for (const [peran, nilai] of Object.entries(JSON.parse(v.tarif) as Record<string, number>)) {
           db.prepare(
             `UPDATE penugasan SET tarif = ? WHERE peran = ? AND (tarif = ? OR tarif = 0)
-             AND kegiatan_id IN (SELECT id FROM kegiatan WHERE seri_id = ? AND tanggal_mulai > ? AND dihapus IS NULL)`,
+             AND kegiatan_id IN (SELECT id FROM kegiatan WHERE seri_id = ? AND tanggal_mulai > ? AND dihapus IS NULL)
+             AND kegiatan_id NOT IN (SELECT kegiatan_id FROM dokumen_terbit)`,
           ).run(nilai, peran, tl[peran] ?? 0, ini.seri_id, ini.tanggal_mulai);
         }
       }
     }
   }
-  catat(c.get('pengguna').nama, 'Ubah kegiatan', v.nama + (ikutDiubah ? ` (+${ikutDiubah} bulan berikutnya)` : ''));
+  catat(c.get('pengguna').nama, 'Ubah kegiatan', v.nama + (ikutDiubah ? ` (+${ikutDiubah} bulan berikutnya)` : '') + (terbit && body.izinkan_ubah_terbit ? ' — disetujui walau SPK/BAST sudah terbit' : ''));
   return c.json({ ok: true, ikutDiubah });
 });
 
@@ -645,7 +659,14 @@ data.put('/petugas/:id', async (c) => {
   const b = await c.req.json();
   const lama = db.prepare('SELECT * FROM penugasan WHERE id = ?').get(id) as Record<string, unknown> | undefined;
   if (!lama) throw new GagalError('Data penugasan tidak ditemukan.', 404);
-  const peran = String(b.peran ?? lama.peran), volume = angkaSah(b.volume ?? lama.volume, 'Volume'), tarif = angkaSah(b.tarif ?? lama.tarif, 'Tarif');
+  const peran = String(b.peran ?? lama.peran), volume = angkaSah(b.volume ?? lama.volume, 'Volume');
+  // ganti peran (PPL ↔ PML ↔ Pengolahan …) → tarif/pengali ikut tarif kegiatan untuk peran baru, kecuali tarif dikirim eksplisit
+  let tarifPeran: number | undefined;
+  if (b.tarif === undefined && peran !== lama.peran) {
+    const kt = db.prepare('SELECT tarif FROM kegiatan WHERE id = ?').get(Number(lama.kegiatan_id)) as { tarif: string } | undefined;
+    tarifPeran = (JSON.parse(kt?.tarif || '{}') as Record<string, number>)[peran];
+  }
+  const tarif = angkaSah(b.tarif ?? tarifPeran ?? lama.tarif, 'Tarif');
   try {
     db.prepare('UPDATE penugasan SET peran = ?, volume = ?, tarif = ?, catatan = ? WHERE id = ?').run(
       peran, volume, tarif, b.catatan === undefined ? (lama.catatan as string | null) : teks(b.catatan), id);
@@ -672,41 +693,223 @@ data.delete('/petugas/:id', (c) => {
   return c.json({ ok: true, lama });
 });
 
+/* ================= Impor alokasi petugas (mis. hasil alokasi aplikasi Manajemen Mitra BPS) =================
+   Dua langkah seperti impor mitra: pratinjau (dijalankan lalu dibatalkan) → terapkan.
+   - Kolom dikenali luas: Sobat ID, Email, NIK, Nama, Posisi/Peran, Volume/Beban, Honor/Tarif, Kegiatan/Survei, wilayah.
+   - Posisi file ("MITRA PENDATAAN", "Pencacah", "Pengawas", …) dipetakan otomatis ke peran Seemitra; yang tidak
+     dikenali bisa dipetakan sendiri di pratinjau.
+   - Satu mitra bisa muncul di banyak baris (mis. per wilayah tugas) → digabung; bila tidak ada kolom volume,
+     volume = jumlah baris (jumlah wilayah/assignment).
+   - File berisi banyak kegiatan → pilih kegiatan mana yang diimpor.
+   - Opsi: tambahkan mitra yang belum terdaftar; ganti seluruh alokasi (yang tidak ada di file dihapus, kecuali
+     mitra yang SPK/BAST-nya sudah terbit). */
 const PETA_IMPOR_TUGAS: Record<string, string[]> = {
-  nama: ['nama', 'nama mitra', 'nama petugas'],
-  sobat_id: ['sobat id', 'id sobat', 'sobat', 'id mitra'],
-  peran: ['peran', 'jabatan', 'posisi', 'tugas'],
-  volume: ['volume', 'jumlah', 'beban kerja', 'target', 'jumlah satuan'],
+  nama: ['nama', 'nama mitra', 'nama petugas', 'nama lengkap', 'nama pencacah', 'nama mitra statistik'],
+  sobat_id: ['sobat id', 'id sobat', 'sobat', 'id mitra', 'sobatid', 'kode mitra', 'id sobat mitra'],
+  email: ['email', 'e-mail', 'alamat email', 'email mitra'],
+  nik: ['nik', 'no nik', 'nomor induk kependudukan'],
+  peran: ['peran', 'jabatan', 'posisi', 'tugas', 'role', 'posisi mitra', 'jabatan mitra', 'posisi petugas', 'status petugas', 'jenis petugas'],
+  volume: ['volume', 'jumlah', 'beban kerja', 'target', 'jumlah satuan', 'beban', 'jumlah beban', 'volume pekerjaan', 'target beban kerja', 'jumlah dokumen', 'jumlah ruta', 'jumlah sls', 'jumlah assignment'],
+  tarif: ['tarif', 'honor satuan', 'honor per satuan', 'harga satuan', 'satuan honor', 'tarif satuan', 'honor/satuan', 'rate'],
+  kegiatan: ['kegiatan', 'nama kegiatan', 'survei', 'nama survei', 'survei/sensus', 'kegiatan statistik'],
+  kecamatan: ['kecamatan', 'kec', 'alamat kecamatan'],
+  desa: ['desa', 'desa/kelurahan', 'kelurahan', 'alamat desa/kel'],
+  no_hp: ['no hp', 'nomor hp', 'hp', 'no telp', 'telepon', 'no whatsapp'],
+  catatan: ['catatan', 'keterangan', 'wilayah tugas', 'wilayah kerja'],
 };
+const normalPosisi = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** Posisi dari file → peran Seemitra (null = tidak dikenali). */
+function petaPeranOtomatis(posisi: string, daftar: string[]): string | null {
+  const t = normalPosisi(posisi);
+  if (!t) return null;
+  const sama = daftar.find((d) => normalPosisi(d) === t);
+  if (sama) return sama;
+  const cari = (pola: RegExp, cadangan: string) => daftar.find((d) => pola.test(normalPosisi(d))) ?? (daftar.includes(cadangan) ? cadangan : null);
+  if (/\b(pml|pengawas|pemeriksa|supervisor|koseka|korlap|koordinator)\b/.test(t)) return cari(/\bpml\b|pengawas/, 'PML');
+  if (/\b(olah|pengolahan|entri|entry|editing|edit|coding|koding|validasi|validator|operator|penginput|input)\b/.test(t)) return cari(/olah/, 'Pengolahan');
+  if (/\b(ppl|pcl|pencacah|pendataan|lapangan|enumerator|listing|pendata|petugas|cacah|mitra)\b/.test(t)) return cari(/\bppl\b|\bpcl\b|pencacah/, 'PPL');
+  return null;
+}
+const angkaFile = (v: string | undefined) => {
+  if (!v) return null;
+  const t = v.replace(/[^\d,.\-]/g, '');
+  // 1.234.567 / 1,234,567 / 12,5
+  const n = /^\d{1,3}([.,]\d{3})+$/.test(t) ? Number(t.replace(/[.,]/g, '')) : Number(t.replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+
 data.post('/kegiatan/:id/petugas-impor', async (c) => {
   const id = Number(c.req.param('id'));
-  const k = db.prepare('SELECT nama, tarif FROM kegiatan WHERE id = ?').get(id) as { nama: string; tarif: string } | undefined;
+  const k = db.prepare('SELECT nama, tarif, bulan_kegiatan FROM kegiatan WHERE id = ? AND dihapus IS NULL').get(id) as { nama: string; tarif: string; bulan_kegiatan: string } | undefined;
   if (!k) throw new GagalError('Kegiatan tidak ditemukan.', 404);
   const body = await c.req.parseBody();
   const file = body.file as File | undefined;
   if (!file || typeof file === 'string') throw new GagalError('Pilih file Excel (.xlsx) atau CSV terlebih dahulu.');
   const rows = await bacaExcel(await file.arrayBuffer(), PETA_IMPOR_TUGAS, file.name);
-  const tarif = JSON.parse(k.tarif || '{}') as Record<string, number>;
-  const peranAwal = Object.keys(tarif)[0] ?? ambilPengaturan().daftar_peran[0];
-  const tidakKetemu: string[] = [];
-  let masuk = 0;
-  transaksi(() => {
-    for (const r of rows) {
-      // nama hanya dipakai bila tanpa SOBAT ID dan namanya unik — nama ganda bisa milik orang berbeda
-      const senama = !r.sobat_id && r.nama ? db.prepare('SELECT id FROM mitra WHERE nama = ? COLLATE NOCASE AND dihapus IS NULL LIMIT 2').all(r.nama) as { id: number }[] : [];
-      const m = ((r.sobat_id && db.prepare('SELECT id FROM mitra WHERE sobat_id = ? AND dihapus IS NULL').get(r.sobat_id)) ||
-        (senama.length === 1 ? senama[0] : undefined)) as { id: number } | undefined;
-      if (!m) { tidakKetemu.push(senama.length > 1 ? `${r.nama} (nama ganda, isi SOBAT ID)` : r.nama || r.sobat_id || '(tanpa nama)'); continue; }
-      const peran = r.peran || peranAwal;
-      db.prepare(
-        `INSERT INTO penugasan (kegiatan_id, mitra_id, peran, volume, tarif, dibuat_oleh) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(kegiatan_id, mitra_id, peran) DO UPDATE SET volume = excluded.volume`,
-      ).run(id, m.id, peran, Number(String(r.volume || '0').replace(',', '.')) || 0, tarif[peran] ?? 0, c.get('pengguna').nama);
-      masuk++;
+  if (!rows.length) throw new GagalError('Tidak ada baris yang terbaca. Pastikan ada baris judul kolom (mis. Nama / Sobat ID, Posisi, Volume).');
+  if (rows.length > 20000) throw new GagalError('File terlalu besar (maks. 20.000 baris).');
+  const ada = (kol: string) => rows.some((r) => r[kol]);
+  if (!ada('nama') && !ada('sobat_id') && !ada('email')) throw new GagalError('File harus punya kolom Nama, Sobat ID, atau Email.');
+
+  const pratinjau = String(body.pratinjau ?? '') === '1';
+  const tambahMitra = String(body.tambah_mitra ?? '') === '1';
+  const gantiSemua = String(body.ganti_semua ?? '') === '1';
+  let petaManual: Record<string, string> = {};
+  try { petaManual = JSON.parse(String(body.peta_peran || '{}')); } catch { /* abaikan */ }
+  let saring = String(body.kegiatan_file ?? '');
+
+  const pengaturan = ambilPengaturan();
+  const tarifKeg = JSON.parse(k.tarif || '{}') as Record<string, number>;
+  const daftarPeran = [...new Set([...Object.keys(tarifKeg), ...pengaturan.daftar_peran])];
+  const peranAwal = Object.keys(tarifKeg)[0] ?? pengaturan.daftar_peran[0];
+
+  // kegiatan di dalam file (bila ada kolom kegiatan/survei)
+  const kegFile = new Map<string, number>();
+  for (const r of rows) if (r.kegiatan) kegFile.set(r.kegiatan, (kegFile.get(r.kegiatan) ?? 0) + 1);
+  if (kegFile.size > 1 && !kegFile.has(saring)) {
+    // belum dipilih → tebak dari kemiripan nama dengan kegiatan ini, bila tidak ada pakai yang barisnya terbanyak
+    const kata = (t: string) => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+    const kk = kata(k.nama);
+    const skor = (t: string) => [...kata(t)].filter((w) => kk.has(w)).length;
+    saring = [...kegFile.entries()].sort((a, b) => skor(b[0]) - skor(a[0]) || b[1] - a[1])[0][0];
+  }
+  const dipakai = kegFile.size > 1 ? rows.filter((r) => r.kegiatan === saring) : rows;
+
+  // pemetaan posisi → peran
+  const posisi = new Map<string, number>();
+  for (const r of dipakai) posisi.set(r.peran || '', (posisi.get(r.peran || '') ?? 0) + 1);
+  const petaPeran = new Map<string, string | null>();
+  for (const p of posisi.keys()) {
+    const manual = petaManual[p];
+    petaPeran.set(p, manual === '-' ? null : manual && daftarPeran.includes(manual) ? manual : p === '' ? peranAwal : petaPeranOtomatis(p, daftarPeran));
+  }
+
+  type Rinci = { aksi: 'baru' | 'ubah' | 'sama' | 'hapus' | 'tetap' | 'tidak_ketemu' | 'lewati'; baris: number[]; nama: string; sobat_id: string | null; peran: string | null;
+    volume?: number; tarif?: number; volumeLama?: number; tarifLama?: number; catatan?: string; lewatSbml?: { honor: number; batas: number }; mitraBaru?: boolean; mitra_id?: number };
+  const rincian: Rinci[] = [];
+  const volumeDariBaris = !ada('volume');
+  let mitraBaru = 0;
+  const BATAL = Symbol('pratinjau');
+  const oleh = c.get('pengguna').nama;
+  const cariMitra = (r: Record<string, string>) => {
+    const q = (sql: string, v: string) => db.prepare(sql).get(v) as { id: number; nama: string; sobat_id: string | null } | undefined;
+    const kolom = 'SELECT id, nama, sobat_id FROM mitra WHERE dihapus IS NULL AND';
+    if (r.sobat_id) { const m = q(`${kolom} sobat_id = ?`, r.sobat_id); if (m) return { m }; }
+    if (r.email) { const m = q(`${kolom} lower(email) = lower(?)`, r.email); if (m) return { m }; }
+    if (r.nik && /^\d{16}$/.test(r.nik)) { const m = q(`${kolom} nik = ?`, r.nik); if (m) return { m }; }
+    if (!r.sobat_id && r.nama) {
+      const senama = db.prepare(`${kolom} nama = ? COLLATE NOCASE LIMIT 2`).all(r.nama) as { id: number; nama: string; sobat_id: string | null }[];
+      if (senama.length === 1) return { m: senama[0] };
+      if (senama.length > 1) return { ganda: true };
     }
+    return {};
+  };
+
+  try {
+    transaksi(() => {
+      // 1) kelompokkan baris per (mitra, peran)
+      const grup = new Map<string, { mitra_id: number; nama: string; sobat_id: string | null; peran: string; baris: number[]; volume: number | null; tarif: number | null; catatan: string[]; mitraBaru: boolean }>();
+      dipakai.forEach((r, i) => {
+        const baris = rows.indexOf(r) + 2;
+        const peran = petaPeran.get(r.peran || '') ?? null;
+        if (!peran) { rincian.push({ aksi: 'lewati', baris: [baris], nama: r.nama || r.sobat_id || '', sobat_id: r.sobat_id || null, peran: null, catatan: `Posisi "${r.peran}" belum dipetakan ke peran` }); return; }
+        let { m, ganda } = cariMitra(r) as { m?: { id: number; nama: string; sobat_id: string | null }; ganda?: boolean };
+        let baru = false;
+        if (!m && tambahMitra && r.nama && !ganda) {
+          const ins = db.prepare(`INSERT INTO mitra (nama, sobat_id, email, no_hp, kecamatan, desa, status) VALUES (?, ?, ?, ?, ?, ?, 'aktif')`)
+            .run(r.nama, r.sobat_id || null, r.email || null, r.no_hp || null, r.kecamatan?.replace(/^\(\d+\)\s*/, '') || null, r.desa?.replace(/^\(\d+\)\s*/, '') || null);
+          m = { id: Number(ins.lastInsertRowid), nama: r.nama, sobat_id: r.sobat_id || null };
+          baru = true; mitraBaru++;
+        }
+        if (!m) {
+          rincian.push({ aksi: 'tidak_ketemu', baris: [baris], nama: r.nama || '', sobat_id: r.sobat_id || null, peran,
+            catatan: ganda ? 'Nama ganda di daftar mitra — isi Sobat ID' : 'Belum terdaftar di daftar mitra' });
+          return;
+        }
+        const kunci = `${m.id}\u0000${peran}`;
+        const g = grup.get(kunci) ?? { mitra_id: m.id, nama: m.nama, sobat_id: m.sobat_id, peran, baris: [], volume: null, tarif: null, catatan: [], mitraBaru: baru };
+        g.baris.push(baris);
+        const vol = angkaFile(r.volume);
+        if (vol !== null) g.volume = (g.volume ?? 0) + vol;
+        const tf = angkaFile(r.tarif);
+        if (tf !== null) g.tarif = tf;
+        if (r.catatan && g.catatan.length < 20 && !g.catatan.includes(r.catatan)) g.catatan.push(r.catatan);
+        grup.set(kunci, g);
+        void i;
+      });
+
+      // 2) tulis penugasan
+      const lamaSt = db.prepare('SELECT id, volume, tarif, catatan FROM penugasan WHERE kegiatan_id = ? AND mitra_id = ? AND peran = ?');
+      for (const g of grup.values()) {
+        const lama = lamaSt.get(id, g.mitra_id, g.peran) as { id: number; volume: number; tarif: number; catatan: string | null } | undefined;
+        const volume = g.volume ?? (volumeDariBaris ? g.baris.length : lama?.volume ?? 0);
+        const tarif = g.tarif ?? lama?.tarif ?? tarifKeg[g.peran] ?? 0;
+        const catatan = g.catatan.length ? g.catatan.join('; ').slice(0, 500) : lama?.catatan ?? null;
+        const dasar = { baris: g.baris, nama: g.nama, sobat_id: g.sobat_id, peran: g.peran, volume, tarif, mitraBaru: g.mitraBaru || undefined, mitra_id: g.mitra_id };
+        if (!lama) {
+          db.prepare('INSERT INTO penugasan (kegiatan_id, mitra_id, peran, volume, tarif, catatan, dibuat_oleh) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, g.mitra_id, g.peran, volume, tarif, catatan, oleh);
+          rincian.push({ aksi: 'baru', ...dasar });
+        } else if (lama.volume !== volume || lama.tarif !== tarif) {
+          db.prepare('UPDATE penugasan SET volume = ?, tarif = ?, catatan = ? WHERE id = ?').run(volume, tarif, catatan, lama.id);
+          rincian.push({ aksi: 'ubah', ...dasar, volumeLama: lama.volume, tarifLama: lama.tarif });
+        } else {
+          rincian.push({ aksi: 'sama', ...dasar });
+        }
+      }
+
+      // 3) ganti seluruh alokasi: hapus yang tidak ada di file (kecuali SPK/BAST sudah terbit)
+      if (gantiSemua) {
+        const diFile = new Set([...grup.keys()]);
+        const semua = db.prepare(`SELECT p.id, p.mitra_id, p.peran, p.volume, p.tarif, m.nama, m.sobat_id,
+            EXISTS (SELECT 1 FROM dokumen_terbit d WHERE d.kegiatan_id = p.kegiatan_id AND d.mitra_id = p.mitra_id) AS terbit
+          FROM penugasan p JOIN mitra m ON m.id = p.mitra_id WHERE p.kegiatan_id = ?`).all(id) as { id: number; mitra_id: number; peran: string; volume: number; tarif: number; nama: string; sobat_id: string | null; terbit: number }[];
+        for (const p of semua) {
+          if (diFile.has(`${p.mitra_id}\u0000${p.peran}`)) continue;
+          const d = { baris: [], nama: p.nama, sobat_id: p.sobat_id, peran: p.peran, volume: p.volume, tarif: p.tarif };
+          if (p.terbit) { rincian.push({ aksi: 'tetap', ...d, catatan: 'SPK/BAST sudah terbit — tidak dihapus' }); continue; }
+          db.prepare('DELETE FROM penugasan WHERE id = ?').run(p.id);
+          rincian.push({ aksi: 'hapus', ...d });
+        }
+      }
+
+      // 4) peringatan SBML setelah impor (honor peran mitra di bulan kegiatan)
+      const per = honorPeranBulan(k.bulan_kegiatan);
+      const batas = sbmlBulan(k.bulan_kegiatan);
+      for (const r of rincian) {
+        if (!r.peran || !r.mitra_id || !['baru', 'ubah', 'sama'].includes(r.aksi)) continue;
+        const honor = per.get(r.mitra_id)?.[r.peran] ?? 0;
+        if (batas[r.peran] && honor > batas[r.peran]) r.lewatSbml = { honor, batas: batas[r.peran] };
+      }
+      if (pratinjau) throw BATAL;
+    });
+  } catch (e) {
+    if (e !== BATAL) throw e;
+  }
+
+  const hitung = (a: Rinci['aksi']) => rincian.filter((r) => r.aksi === a).length;
+  const ringkas = { baru: hitung('baru'), ubah: hitung('ubah'), sama: hitung('sama'), hapus: hitung('hapus'), tetap: hitung('tetap'), tidak_ketemu: hitung('tidak_ketemu'), lewati: hitung('lewati'), mitraBaru, lewatSbml: rincian.filter((r) => r.lewatSbml).length };
+  catat(oleh, pratinjau ? 'Pratinjau impor petugas' : 'Impor petugas',
+    `${k.nama}: ${dipakai.length} baris → ${ringkas.baru} baru, ${ringkas.ubah} diperbarui${ringkas.hapus ? `, ${ringkas.hapus} dihapus` : ''}${mitraBaru ? `, ${mitraBaru} mitra baru` : ''}`);
+  return c.json({
+    pratinjau, total: rows.length, dipakai: dipakai.length, ringkas, volumeDariBaris,
+    kolom: Object.keys(PETA_IMPOR_TUGAS).filter(ada),
+    kegiatanFile: [...kegFile.entries()].map(([nilai, jumlah]) => ({ nilai, jumlah })), kegiatanDipilih: kegFile.size > 1 ? saring : null,
+    posisi: [...posisi.entries()].map(([asli, jumlah]) => ({ asli, jumlah, peran: petaPeran.get(asli) ?? null })),
+    daftarPeran, rincian,
+    // kompatibel dengan tampilan lama
+    masuk: ringkas.baru + ringkas.ubah + ringkas.sama, tidakKetemu: rincian.filter((r) => r.aksi === 'tidak_ketemu').map((r) => r.nama || r.sobat_id || '(tanpa nama)'),
   });
-  catat(c.get('pengguna').nama, 'Impor petugas', `${masuk} → ${k.nama}`);
-  return c.json({ masuk, tidakKetemu });
+});
+
+data.get('/kegiatan-impor/contoh', async (c) => {
+  const isi = await buatExcel('Alokasi petugas', [
+    { judul: 'Sobat ID', kunci: 'sobat_id', lebar: 16 }, { judul: 'Nama', kunci: 'nama', lebar: 28 }, { judul: 'Email', kunci: 'email', lebar: 26 },
+    { judul: 'Posisi', kunci: 'posisi', lebar: 18 }, { judul: 'Volume', kunci: 'volume' }, { judul: 'Wilayah tugas', kunci: 'wilayah', lebar: 30 },
+  ], [
+    { sobat_id: '121322010050', nama: 'Contoh Pencacah', email: 'pencacah@contoh.id', posisi: 'Pencacah', volume: 10, wilayah: 'Desa A SLS 001' },
+    { sobat_id: '121322010051', nama: 'Contoh Pengawas', email: 'pengawas@contoh.id', posisi: 'Pengawas', volume: 1, wilayah: 'Kecamatan A' },
+  ]);
+  return unduh(c, isi, 'Contoh Impor Alokasi Petugas.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 });
 
 data.get('/kegiatan/:id/ekspor', async (c) => {

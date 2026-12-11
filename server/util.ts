@@ -61,9 +61,12 @@ export function isiNomor(format: string, urut: number, bulan: string): string {
 
 export class GagalError extends Error {
   status: number;
-  constructor(pesan: string, status = 400) {
+  /** kode galat opsional untuk ditangani khusus di browser (mis. 'DOKUMEN_TERBIT') */
+  kode?: string;
+  constructor(pesan: string, status = 400, kode?: string) {
     super(pesan);
     this.status = status;
+    this.kode = kode;
   }
 }
 

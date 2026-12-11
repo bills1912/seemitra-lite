@@ -387,6 +387,32 @@ const MIGRASI: string[] = [
      Bila kosong, RO diambil dari kode MAK; bila MAK juga kosong, aplikasi menyarankan RO dari nama kegiatan. */ `
   ALTER TABLE kegiatan ADD COLUMN ro TEXT;
   `,
+  /* 13 — Tren progres per petugas & penilaian mitra.
+     progres_petugas = ringkasan per petugas untuk SETIAP impor progres (tidak dipangkas) → time series
+       untuk deteksi petugas yang terindikasi belum turun lapangan.
+     nilai_mitra = skor kinerja mitra per kegiatan (kecepatan submit, frekuensi submit, jumlah submit di
+       waktu cepat), dihitung ulang setiap kali progres kegiatan diimpor → dasar "mitra unggulan". */ `
+  CREATE TABLE progres_petugas (
+    impor_id INTEGER NOT NULL REFERENCES progres_impor(id) ON DELETE CASCADE,
+    kegiatan_id INTEGER NOT NULL REFERENCES kegiatan(id) ON DELETE CASCADE,
+    kunci TEXT NOT NULL, nama TEXT NOT NULL, email TEXT, peran TEXT NOT NULL DEFAULT '',
+    total REAL NOT NULL DEFAULT 0, selesai REAL NOT NULL DEFAULT 0, terkirim REAL NOT NULL DEFAULT 0,
+    draf REAL NOT NULL DEFAULT 0, ditolak REAL NOT NULL DEFAULT 0, belum REAL NOT NULL DEFAULT 0,
+    wilayah INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (impor_id, kunci, peran)
+  );
+  CREATE INDEX idx_progres_petugas_kegiatan ON progres_petugas(kegiatan_id, kunci);
+  CREATE TABLE nilai_mitra (
+    kegiatan_id INTEGER NOT NULL REFERENCES kegiatan(id) ON DELETE CASCADE,
+    mitra_id INTEGER NOT NULL REFERENCES mitra(id) ON DELETE CASCADE,
+    peran TEXT NOT NULL DEFAULT '',
+    skor REAL NOT NULL DEFAULT 0,
+    komponen TEXT NOT NULL DEFAULT '{}',
+    dihitung TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (kegiatan_id, mitra_id, peran)
+  );
+  CREATE INDEX idx_nilai_mitra_mitra ON nilai_mitra(mitra_id);
+  `,
 ];
 
 
@@ -531,7 +557,7 @@ export function transaksi<T>(fn: () => T): T {
 
 /* ---------------- Cadangan data (format JSON, bisa dipulihkan dari menu Pengaturan) ----------------
  * Catatan: tabel `undangan` sengaja tidak dicadangkan (tautan undangan bersifat sementara). */
-export const TABEL_CADANGAN = ['pengaturan', 'pengguna', 'mitra', 'kegiatan', 'penugasan', 'nomor_dokumen', 'spk_bulan', 'batas_honor', 'sbml', 'riwayat', 'progres_impor', 'progres_baris', 'progres_fasih', 'dokumen_terbit'];
+export const TABEL_CADANGAN = ['pengaturan', 'pengguna', 'mitra', 'kegiatan', 'penugasan', 'nomor_dokumen', 'spk_bulan', 'batas_honor', 'sbml', 'riwayat', 'progres_impor', 'progres_baris', 'progres_fasih', 'dokumen_terbit', 'progres_petugas', 'nilai_mitra'];
 /** Tabel yang ikut diekspor tetapi TIDAK ditimpa saat pemulihan (akun & jejak audit tetap milik server ini) */
 const TABEL_TIDAK_DITIMPA = ['pengguna', 'riwayat'];
 /** Kolom rahasia yang tidak pernah ikut file cadangan */
