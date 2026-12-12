@@ -42,6 +42,7 @@ Progres kegiatan & petugas (`server/routes/progres.ts`, `server/fasih.ts`, `src/
 - Kegiatan berulang = satu kartu Progres: digabung lewat `seri_id` (dibuat dengan pola berulang, `selang` 1/2/3/6 bulan) atau nama sama tanpa penanda periode (`namaTanpaPeriode`, mis. "Sakernas Triwulan I/II"). Label periode dari `labelPeriode()`. Halaman depan tanpa ringkasan gabungan; 6 kartu per halaman.
 - Progres per petugas hanya ada di dalam detail kegiatan (tab Per petugas), bukan menu/tab terpisah.
 - Tren & penilaian (`server/tren.ts`): `progres_petugas` = ringkasan per petugas untuk SETIAP impor (tidak dipangkas; impor lama dilengkapi dari `progres_baris` lewat `lengkapiImporLama`). `trenKegiatan()` → deret harian + indikasi belum_mulai/stagnan/lambat/lonjakan (ambang di `AMBANG`). `nilai_mitra` dihitung ulang setiap impor/hapus impor (`nilaiUlang`). Mitra unggulan = `/api/progres/unggulan` (umum/per Kedeputian; pemetaan SEMENTARA di `server/data/kedeputian.json`, ganti bila daftar resmi ada).
+- Penilaian manual: `nilai_manual` (satu baris per penilai per mitra per kegiatan; aspek ketepatan/kualitas/sikap 1–5), hanya admin & operator (`PUT/DELETE /api/progres/kegiatan/:id/nilai/:mitra`). Skor akhir dari VIEW `nilai_gabungan` (70% otomatis + 30% manual, skala manual 1–5 → 0–100); dipakai mitra unggulan & bintang di Tambah petugas.
 - Pencocokan petugas ↔ mitra (`pencocokMitra`): email, lalu nama hanya bila unik.
 
 Struktur: `server/` (API Hono + SQLite), `src/pages/` (halaman React), `src/components/ui.tsx` (komponen dasar), `templates/` (template Word bawaan).

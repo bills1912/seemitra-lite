@@ -7,9 +7,10 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Info, Star, TrendingUp } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, queryClient } from '../lib/api';
+import { useAksi } from '../lib/hooks';
 import { cocok, tanggal } from '../lib/format';
-import { Kartu, KotakCari, Memuat, Paginasi, Segmen, cx } from './ui';
+import { Jendela, Kartu, Kolom, KotakCari, Memuat, Paginasi, Segmen, Tombol, cx } from './ui';
 
 export type Indikasi = 'belum_mulai' | 'stagnan' | 'lambat' | 'wajar' | 'selesai';
 type Titik = { tanggal: string; kirim: number; tersentuh: number; selesai: number; ditolak: number; total: number };
@@ -181,52 +182,176 @@ function GrafikTren({ data, tampil, sorot }: { data: DataTren; tampil: PetugasTr
   );
 }
 
-/* ---------------- Penilaian mitra kegiatan ini ---------------- */
+/* ---------------- Penilaian mitra kegiatan ini (otomatis + manual) ---------------- */
+type Komponen = { kecepatan: number; frekuensi: number; volumeCepat: number; mutu: number; hariSelesai: number | null; hariAktif: number; hariAmatan: number; kirimCepat: number; total: number; kirim: number; ditolak: number };
+type PenilaianManual = { penilai_id: number; penilai_nama: string; ketepatan: number; kualitas: number; sikap: number; nilai: number; catatan: string | null; diubah: string; milikSaya: boolean };
 type BarisNilai = {
-  mitra_id: number; nama: string; sobat_id: string | null; kecamatan: string | null; peran: string; skor: number; peringkat: number; dihitung: string;
-  komponen: { kecepatan: number; frekuensi: number; volumeCepat: number; mutu: number; hariSelesai: number | null; hariAktif: number; hariAmatan: number; kirimCepat: number; total: number; kirim: number; ditolak: number };
+  mitra_id: number; nama: string; sobat_id: string | null; kecamatan: string | null; peran: string;
+  otomatis: number | null; komponen: Komponen | null; manual: number | null; bintang: number | null; penilaian: PenilaianManual[];
+  skor: number | null; peringkat: number | null;
 };
+const ASPEK: { kunci: 'ketepatan' | 'kualitas' | 'sikap'; label: string; ket: string }[] = [
+  { kunci: 'ketepatan', label: 'Ketepatan waktu', ket: 'Mengerjakan & menyetor sesuai jadwal' },
+  { kunci: 'kualitas', label: 'Kualitas data', ket: 'Isian lengkap, konsisten, sedikit perbaikan' },
+  { kunci: 'sikap', label: 'Sikap & komunikasi', ket: 'Mudah dihubungi, kooperatif, sopan di lapangan' },
+];
+
 export function TabNilai({ kegiatanId }: { kegiatanId: number }) {
-  const { data, isLoading, error } = useQuery({ queryKey: ['progres', 'nilai', kegiatanId], queryFn: () => api.get<{ nilai: BarisNilai[] }>(`/progres/kegiatan/${kegiatanId}/nilai`) });
+  const { data, isLoading, error } = useQuery({ queryKey: ['progres', 'nilai', kegiatanId], queryFn: () => api.get<{ nilai: BarisNilai[]; bolehMenilai: boolean }>(`/progres/kegiatan/${kegiatanId}/nilai`) });
   const [q, setQ] = useState('');
+  const [hal, setHal] = useState(1);
+  const [nilaiMitra, setNilaiMitra] = useState<BarisNilai | null>(null);
   if (isLoading) return <Memuat />;
   if (error || !data) return <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{(error as Error)?.message ?? 'Gagal memuat penilaian.'}</p>;
   const tampil = data.nilai.filter((n) => !q || cocok(`${n.nama} ${n.sobat_id ?? ''}`, q));
+  const PER = 30;
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   return (
     <div className="space-y-4">
       <Kartu className="p-4 text-sm text-stone-600">
         <h3 className="mb-1 flex items-center gap-2 font-bold text-stone-900"><Star className="size-4 text-amber-500" />Penilaian mitra kegiatan ini</h3>
-        <p>Skor 0–100 dari progres harian: <b>kecepatan</b> menuntaskan semua assignment (40%), <b>frekuensi</b> hari yang ada kirimannya (30%), dan <b>jumlah assignment terkirim di paruh pertama periode</b> dibanding petugas terbanyak (30%); dikurangi hingga 10 poin bila banyak yang ditolak. Dihitung ulang otomatis setiap impor progres. Hanya petugas yang tercocok dengan daftar mitra (email/nama).</p>
+        <p><b>Skor akhir</b> = 70% skor otomatis + 30% penilaian manual (bila hanya salah satu yang ada, itulah skornya).
+          Skor <b>otomatis</b> dari progres harian: kecepatan menuntaskan (40%), frekuensi hari yang ada kiriman (30%), jumlah terkirim di paruh pertama periode (30%), dikurangi bila banyak ditolak.
+          Penilaian <b>manual</b> oleh admin/operator: 1–5 bintang untuk ketepatan waktu, kualitas data, serta sikap & komunikasi (rata-rata semua penilai).</p>
         <Link to="/progres/unggulan" className="mt-2 inline-block font-semibold text-brand-700 hover:underline">Lihat mitra unggulan dari semua kegiatan →</Link>
       </Kartu>
-      <KotakCari nilai={q} ubah={setQ} placeholder="Cari mitra…" className="sm:max-w-xs" />
+      <KotakCari nilai={q} ubah={(v) => { setQ(v); setHal(1); }} placeholder="Cari mitra…" className="sm:max-w-xs" />
       <Kartu className="overflow-x-auto">
-        <table className="w-full min-w-[820px] text-sm">
+        <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-stone-50 text-left text-[11px] font-semibold uppercase tracking-wide text-stone-500">
-            <tr><th className="px-4 py-2">#</th><th className="px-2 py-2">Mitra</th><th className="px-2 py-2">Skor</th><th className="px-2 py-2 text-right">Kecepatan</th><th className="px-2 py-2 text-right">Frekuensi</th><th className="px-2 py-2 text-right">Kirim cepat</th><th className="px-4 py-2 text-right">Terkirim / ditolak</th></tr>
+            <tr><th className="px-4 py-2">#</th><th className="px-2 py-2">Mitra</th><th className="px-2 py-2">Skor akhir</th><th className="px-2 py-2">Otomatis (progres)</th><th className="px-2 py-2">Manual</th><th className="px-4 py-2" /></tr>
           </thead>
           <tbody>
-            {!tampil.length && <tr><td colSpan={7} className="p-6 text-center text-stone-400">Belum ada penilaian — impor progres (sebaiknya beberapa kali selama pendataan) untuk menghitungnya.</td></tr>}
-            {tampil.map((n) => (
-              <tr key={`${n.mitra_id}-${n.peran}`} className="border-t border-stone-100">
-                <td className="px-4 py-2.5 font-bold text-stone-400">{n.peringkat}</td>
-                <td className="px-2 py-2.5"><Link to={`/mitra?lihat=${n.mitra_id}`} className="font-semibold text-stone-800 hover:text-brand-700">{n.nama}</Link><div className="text-xs text-stone-400">{[n.peran, n.sobat_id, n.kecamatan].filter(Boolean).join(' · ')}</div></td>
-                <td className="px-2 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <b className={cx('w-10 tabular-nums', n.skor >= 75 ? 'text-amber-600' : 'text-stone-800')}>{n.skor.toLocaleString('id-ID')}</b>
-                    <span className="h-1.5 w-24 overflow-hidden rounded-full bg-stone-100"><span className={cx('block h-full rounded-full', n.skor >= 75 ? 'bg-amber-400' : 'bg-brand-500')} style={{ width: `${n.skor}%` }} /></span>
-                  </div>
-                </td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{pct(n.komponen.kecepatan)}<div className="text-xs text-stone-400">{n.komponen.hariSelesai ? `tuntas hari ke-${n.komponen.hariSelesai}` : 'belum tuntas'}</div></td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{pct(n.komponen.frekuensi)}<div className="text-xs text-stone-400">{n.komponen.hariAktif}/{n.komponen.hariAmatan} hari</div></td>
-                <td className="px-2 py-2.5 text-right tabular-nums">{n.komponen.kirimCepat}<div className="text-xs text-stone-400">{pct(n.komponen.volumeCepat)} dari terbanyak</div></td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{n.komponen.kirim}/{n.komponen.total}{n.komponen.ditolak ? <div className="text-xs text-rose-500">{n.komponen.ditolak} ditolak</div> : null}</td>
-              </tr>
-            ))}
+            {!tampil.length && <tr><td colSpan={6} className="p-6 text-center text-stone-400">Belum ada mitra di kegiatan ini.</td></tr>}
+            {tampil.slice((hal - 1) * PER, hal * PER).map((n) => {
+              const saya = n.penilaian.find((x) => x.milikSaya);
+              return (
+                <tr key={n.mitra_id} className="border-t border-stone-100 align-top">
+                  <td className="px-4 py-2.5 font-bold text-stone-400">{n.peringkat ?? '—'}</td>
+                  <td className="px-2 py-2.5"><Link to={`/mitra?lihat=${n.mitra_id}`} className="font-semibold text-stone-800 hover:text-brand-700">{n.nama}</Link><div className="text-xs text-stone-400">{[n.peran, n.sobat_id, n.kecamatan].filter(Boolean).join(' · ')}</div></td>
+                  <td className="px-2 py-2.5">
+                    {n.skor !== null ? (
+                      <div className="flex items-center gap-2">
+                        <b className={cx('w-10 tabular-nums', n.skor >= 75 ? 'text-amber-600' : 'text-stone-800')}>{n.skor.toLocaleString('id-ID')}</b>
+                        <span className="h-1.5 w-20 overflow-hidden rounded-full bg-stone-100"><span className={cx('block h-full rounded-full', n.skor >= 75 ? 'bg-amber-400' : 'bg-brand-500')} style={{ width: `${n.skor}%` }} /></span>
+                      </div>
+                    ) : <span className="text-xs text-stone-400">belum dinilai</span>}
+                  </td>
+                  <td className="px-2 py-2.5">
+                    {n.otomatis !== null && n.komponen ? (
+                      <>
+                        <b className="tabular-nums text-stone-800">{n.otomatis.toLocaleString('id-ID')}</b>
+                        <div className="text-xs text-stone-400">
+                          cepat {pct(n.komponen.kecepatan)}{n.komponen.hariSelesai ? ` (tuntas hari ke-${n.komponen.hariSelesai})` : ''} · frekuensi {n.komponen.hariAktif}/{n.komponen.hariAmatan} hari · kirim awal {n.komponen.kirimCepat}
+                          {n.komponen.ditolak ? <span className="text-rose-500"> · {n.komponen.ditolak} ditolak</span> : null}
+                        </div>
+                      </>
+                    ) : <span className="text-xs text-stone-400">belum ada data progres</span>}
+                  </td>
+                  <td className="px-2 py-2.5">
+                    {n.bintang !== null ? (
+                      <>
+                        <Bintang nilai={n.bintang} kecil />
+                        <div className="text-xs text-stone-400">{n.bintang.toLocaleString('id-ID')}/5 · {n.penilaian.length} penilai</div>
+                      </>
+                    ) : <span className="text-xs text-stone-400">—</span>}
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    {data.bolehMenilai ? (
+                      <button onClick={() => setNilaiMitra(n)} className={cx('rounded-lg px-2.5 py-1 text-xs font-semibold', saya ? 'bg-stone-100 text-stone-700' : 'bg-brand-50 text-brand-700 hover:bg-brand-100')}>
+                        {saya ? 'Ubah nilai saya' : 'Beri nilai'}
+                      </button>
+                    ) : n.penilaian.length ? (
+                      <button onClick={() => setNilaiMitra(n)} className="text-xs font-semibold text-brand-700">Lihat</button>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </Kartu>
+      <Paginasi halaman={hal} total={tampil.length} perHalaman={PER} ubah={setHal} />
+      <JendelaNilai kegiatanId={kegiatanId} baris={nilaiMitra} boleh={data.bolehMenilai} tutup={() => setNilaiMitra(null)} />
     </div>
+  );
+}
+
+function Bintang({ nilai, ubah, kecil }: { nilai: number; ubah?: (n: number) => void; kecil?: boolean }) {
+  const [arah, setArah] = useState<number | null>(null);
+  const tampil = arah ?? nilai;
+  return (
+    <span className="inline-flex" onMouseLeave={() => setArah(null)}>
+      {[1, 2, 3, 4, 5].map((i) => {
+        const isi = Math.max(0, Math.min(1, tampil - (i - 1)));
+        const ikon = (
+          <span className="relative inline-block">
+            <Star className={cx(kecil ? 'size-3.5' : 'size-7', 'text-stone-200')} fill="currentColor" strokeWidth={0} />
+            <span className="absolute inset-0 overflow-hidden" style={{ width: `${isi * 100}%` }}>
+              <Star className={cx(kecil ? 'size-3.5' : 'size-7', 'text-amber-400')} fill="currentColor" strokeWidth={0} />
+            </span>
+          </span>
+        );
+        return ubah ? (
+          <button key={i} type="button" aria-label={`${i} bintang`} onMouseEnter={() => setArah(i)} onClick={() => ubah(i)} className="p-0.5">{ikon}</button>
+        ) : <span key={i}>{ikon}</span>;
+      })}
+    </span>
+  );
+}
+
+function JendelaNilai({ kegiatanId, baris, boleh, tutup }: { kegiatanId: number; baris: BarisNilai | null; boleh: boolean; tutup: () => void }) {
+  const saya = baris?.penilaian.find((x) => x.milikSaya);
+  const [isi, setIsi] = useState<{ ketepatan: number; kualitas: number; sikap: number; catatan: string } | null>(null);
+  const [untuk, setUntuk] = useState<number | null>(null);
+  if (baris && untuk !== baris.mitra_id) {
+    setUntuk(baris.mitra_id);
+    setIsi({ ketepatan: saya?.ketepatan ?? 0, kualitas: saya?.kualitas ?? 0, sikap: saya?.sikap ?? 0, catatan: saya?.catatan ?? '' });
+  }
+  if (!baris && untuk !== null) setUntuk(null);
+  const segarkanNilai = () => queryClient.invalidateQueries({ queryKey: ['progres'] }).then(() => queryClient.invalidateQueries({ queryKey: ['kandidat'] }));
+  const simpan = useAksi(() => api.put(`/progres/kegiatan/${kegiatanId}/nilai/${baris!.mitra_id}`, isi), { sukses: 'Penilaian tersimpan', setelah: () => { segarkanNilai(); tutup(); } });
+  const hapus = useAksi(() => api.del(`/progres/kegiatan/${kegiatanId}/nilai/${baris!.mitra_id}`), { sukses: 'Penilaian Anda dihapus', setelah: () => { segarkanNilai(); tutup(); } });
+  const lengkap = !!isi && isi.ketepatan > 0 && isi.kualitas > 0 && isi.sikap > 0;
+  const lain = baris?.penilaian.filter((x) => !x.milikSaya) ?? [];
+  return (
+    <Jendela buka={!!baris} tutup={tutup} judul={boleh ? `Nilai ${baris?.nama ?? ''}` : `Penilaian ${baris?.nama ?? ''}`} sub={[baris?.peran, baris?.sobat_id].filter(Boolean).join(' · ')}
+      kaki={boleh ? <>
+        {saya && <Tombol varian="kedua" memuat={hapus.isPending} onClick={() => hapus.mutate(undefined)}>Hapus nilai saya</Tombol>}
+        <Tombol disabled={!lengkap} memuat={simpan.isPending} onClick={() => simpan.mutate(undefined)}>Simpan penilaian</Tombol>
+      </> : <Tombol onClick={tutup}>Tutup</Tombol>}>
+      {baris && isi && (
+        <div className="space-y-4">
+          {boleh && (
+            <>
+              {ASPEK.map((a) => (
+                <div key={a.kunci} className="flex flex-wrap items-center justify-between gap-2">
+                  <div><div className="font-semibold text-stone-800">{a.label}</div><div className="text-xs text-stone-400">{a.ket}</div></div>
+                  <Bintang nilai={isi[a.kunci]} ubah={(n) => setIsi({ ...isi, [a.kunci]: n })} />
+                </div>
+              ))}
+              <Kolom label="Catatan (opsional)">
+                <textarea value={isi.catatan} maxLength={500} rows={3} onChange={(e) => setIsi({ ...isi, catatan: e.target.value })}
+                  placeholder="Mis. cepat tanggap, data rapi; perlu diingatkan soal jadwal setor…" className="w-full rounded-xl border border-stone-200 p-3 text-sm outline-none focus:border-brand-400" />
+              </Kolom>
+            </>
+          )}
+          {lain.length > 0 && (
+            <div>
+              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-500">{boleh ? 'Penilai lain' : 'Penilaian'}</div>
+              <ul className="space-y-2">
+                {lain.map((x) => (
+                  <li key={x.penilai_id} className="rounded-xl bg-stone-50 p-3 text-sm">
+                    <div className="flex items-center justify-between gap-2"><b className="text-stone-700">{x.penilai_nama}</b><span className="flex items-center gap-1.5"><Bintang nilai={x.nilai} kecil /><span className="text-xs text-stone-500">{x.nilai.toLocaleString('id-ID')}</span></span></div>
+                    <div className="mt-0.5 text-xs text-stone-500">Tepat waktu {x.ketepatan} · Kualitas {x.kualitas} · Sikap {x.sikap} · {tanggal(x.diubah.slice(0, 10))}</div>
+                    {x.catatan && <p className="mt-1 text-stone-600">{x.catatan}</p>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </Jendela>
   );
 }

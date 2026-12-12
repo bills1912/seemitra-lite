@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  AlertTriangle, ArrowLeft, Check, ChevronDown, ClipboardList, Copy, Eraser, Repeat, Download, FileSignature, Pencil, Trash2, Upload, UserPlus, Users, Wallet, Package, CalendarRange,
+  AlertTriangle, ArrowLeft, Check, ChevronDown, ClipboardList, Copy, Eraser, Repeat, Download, FileSignature, Pencil, Trash2, Upload, UserPlus, Users, Wallet, Package, CalendarRange, Star,
 } from 'lucide-react';
 import { api, kirimFile, segarkan, unduhFile } from '../lib/api';
 import type { Kandidat, Kegiatan, Petugas } from '../lib/types';
@@ -16,6 +16,7 @@ import {
   AngkaHidup, AreaUnggah, Avatar, Batang, Jendela, KepalaHalaman, Kartu, Kolom, Kosong, Kotak, KotakCari, Lencana, Masukan, MasukanRupiah, Memuat, Segmen, Tombol, TombolIkon, cx,
 } from '../components/ui';
 import { FormKegiatan, SalinKegiatan } from './Kegiatan';
+import { TabNilai } from '../components/TrenPetugas';
 import { JendelaHapusBanyak } from '../components/HapusBanyak';
 import { DaftarAlokasiBulan, PopupRincianMitra, periodeKegiatan, useAlokasiBulan, type BarisAlokasi } from '../components/CekKegiatan';
 import { BULAN_PENDEK, LABEL_STATUS, angka, cocok, labelBulan, rentang, rupiah, statusKegiatan } from '../lib/format';
@@ -31,6 +32,7 @@ export function DetailKegiatan() {
   const { data, isLoading, error } = useQuery({ queryKey: ['kegiatan', id], queryFn: () => api.get<Detail>(`/kegiatan/${id}`) });
   const [ubah, setUbah] = useState(false);
   const [salin, setSalin] = useState(false);
+  const [nilai, setNilai] = useState(false);
   const [pilih, setPilih] = useState(false);
   const [impor, setImpor] = useState(false);
   const [q, setQ] = useState('');
@@ -86,6 +88,7 @@ export function DetailKegiatan() {
         sub={<span className="flex flex-wrap items-center gap-2"><Lencana warna={st === 'berjalan' ? 'hijau' : st === 'akan' ? 'biru' : 'abu'} titik>{LABEL_STATUS[st]}</Lencana><Lencana warna="brand">{k.jenis}</Lencana>{k.mak && <span className="text-xs text-stone-400">MAK {k.mak}</span>}</span>}
         aksi={<>
           <Link to={`/progres/${k.id}`}><Tombol varian="kedua" ikon={<ChartLineUp className="size-4" />}>Progres</Tombol></Link>
+          <Tombol varian="kedua" ikon={<Star className="size-4 text-amber-500" />} onClick={() => setNilai(true)}>Penilaian</Tombol>
           <Tombol varian="kedua" ikon={<Pencil className="size-4" />} onClick={() => setUbah(true)}>Ubah</Tombol>
           <Tombol varian="kedua" ikon={<Copy className="size-4" />} onClick={() => setSalin(true)}>Salin</Tombol>
           <TombolIkon label="Hapus kegiatan" onClick={hapusKegiatan} className="border border-stone-200 bg-white hover:bg-rose-50 hover:text-rose-600"><Trash2 className="size-4" /></TombolIkon>
@@ -179,6 +182,9 @@ export function DetailKegiatan() {
         keterangan={<>Petugas dikeluarkan dari <b>{k.nama}</b>{k.seri_id ? <> (hanya bulan {labelBulan(k.bulan_kegiatan)})</> : ''}. Bisa dikembalikan dengan tombol <b>Urungkan</b> setelah dihapus.</>} />
       <FormKegiatan data={ubah ? k : null} tutup={() => setUbah(false)} />
       <SalinKegiatan asal={salin ? k : null} tutup={() => setSalin(false)} />
+      <Jendela buka={nilai} tutup={() => setNilai(false)} lebar="max-w-6xl" judul="Penilaian mitra" sub={k.nama}>
+        {nilai && <TabNilai kegiatanId={k.id} />}
+      </Jendela>
       <PilihPetugas buka={pilih} tutup={() => setPilih(false)} kegiatan={k} />
       <ImporPetugas buka={impor} tutup={() => setImpor(false)} kegiatan={k} />
     </div>

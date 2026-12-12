@@ -394,8 +394,8 @@ data.get('/kegiatan/:id/kandidat', (c) => {
     .prepare(
       `SELECT m.id, m.nama, m.sobat_id, m.kecamatan, m.desa, m.pekerjaan,
          (SELECT GROUP_CONCAT(p.peran) FROM penugasan p WHERE p.mitra_id = m.id AND p.kegiatan_id = ?) AS peran_di_sini,
-         (SELECT ROUND(AVG(n.skor), 1) FROM nilai_mitra n JOIN kegiatan kn ON kn.id = n.kegiatan_id WHERE n.mitra_id = m.id AND kn.dihapus IS NULL) AS skor_nilai,
-         (SELECT COUNT(*) FROM nilai_mitra n JOIN kegiatan kn ON kn.id = n.kegiatan_id WHERE n.mitra_id = m.id AND kn.dihapus IS NULL) AS jumlah_nilai,
+         (SELECT ROUND(AVG(n.skor), 1) FROM nilai_gabungan n JOIN kegiatan kn ON kn.id = n.kegiatan_id WHERE n.mitra_id = m.id AND kn.dihapus IS NULL) AS skor_nilai,
+         (SELECT COUNT(*) FROM nilai_gabungan n JOIN kegiatan kn ON kn.id = n.kegiatan_id WHERE n.mitra_id = m.id AND kn.dihapus IS NULL) AS jumlah_nilai,
          (SELECT COUNT(*) FROM penugasan p JOIN kegiatan k2 ON k2.id = p.kegiatan_id
             WHERE p.mitra_id = m.id AND k2.id <> ? AND k2.dihapus IS NULL
               AND k2.tanggal_mulai <= ? AND k2.tanggal_selesai >= ?) AS bentrok

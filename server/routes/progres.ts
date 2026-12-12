@@ -425,14 +425,77 @@ progres.get('/progres/kegiatan/:id/tren', batasProgres, (c) => {
   return c.json({ ...t, petugas, kegiatan: { id: k.id, nama: k.nama, tanggal_mulai: k.tanggal_mulai, tanggal_selesai: k.tanggal_selesai } });
 });
 
-/** Penilaian mitra pada satu kegiatan (urut skor) */
+/** Penilaian mitra pada satu kegiatan: skor otomatis (progres) + penilaian manual admin/operator → skor gabungan.
+    Semua petugas mitra kegiatan ini ikut tampil (agar bisa dinilai manual walau belum ada data progres). */
 progres.get('/progres/kegiatan/:id/nilai', batasProgres, (c) => {
   const k = idKegiatan(c.req.param('id'));
   if (!(db.prepare('SELECT 1 FROM nilai_mitra WHERE kegiatan_id = ? LIMIT 1').get(k.id)) && db.prepare('SELECT 1 FROM progres_impor WHERE kegiatan_id = ? LIMIT 1').get(k.id)) nilaiUlang(k.id);
-  const rows = (db.prepare(`SELECT n.mitra_id, n.peran, n.skor, n.komponen, n.dihitung, m.nama, m.sobat_id, m.kecamatan
-    FROM nilai_mitra n JOIN mitra m ON m.id = n.mitra_id WHERE n.kegiatan_id = ? ORDER BY n.skor DESC, m.nama`).all(k.id) as { komponen: string }[])
-    .map((r, i) => ({ ...r, peringkat: i + 1, komponen: JSON.parse(r.komponen) as KomponenNilai }));
-  return c.json({ nilai: rows, bobot: { kecepatan: 40, frekuensi: 30, volumeCepat: 30 } });
+  const saya = c.get('pengguna');
+  const mitraIds = db.prepare(`SELECT mitra_id FROM penugasan WHERE kegiatan_id = ? UNION SELECT mitra_id FROM nilai_mitra WHERE kegiatan_id = ?
+    UNION SELECT mitra_id FROM nilai_manual WHERE kegiatan_id = ?`).all(k.id, k.id, k.id) as { mitra_id: number }[];
+  const otomatis = new Map((db.prepare('SELECT mitra_id, peran, skor, komponen FROM nilai_mitra WHERE kegiatan_id = ? ORDER BY skor DESC').all(k.id) as { mitra_id: number; peran: string; skor: number; komponen: string }[])
+    .reverse().map((r) => [r.mitra_id, { peran: r.peran, skor: r.skor, komponen: JSON.parse(r.komponen) as KomponenNilai }]));
+  const manual = db.prepare('SELECT mitra_id, penilai_id, penilai_nama, ketepatan, kualitas, sikap, nilai, catatan, diubah FROM nilai_manual WHERE kegiatan_id = ? ORDER BY diubah DESC').all(k.id) as
+    { mitra_id: number; penilai_id: number; penilai_nama: string; ketepatan: number; kualitas: number; sikap: number; nilai: number; catatan: string | null; diubah: string }[];
+  const gab = new Map((db.prepare('SELECT mitra_id, skor, manual FROM nilai_gabungan WHERE kegiatan_id = ?').all(k.id) as { mitra_id: number; skor: number; manual: number | null }[]).map((r) => [r.mitra_id, r]));
+  const rows = mitraIds.map(({ mitra_id }) => {
+    const m = db.prepare(`SELECT m.nama, m.sobat_id, m.kecamatan, (SELECT GROUP_CONCAT(DISTINCT p.peran) FROM penugasan p WHERE p.kegiatan_id = ? AND p.mitra_id = m.id) AS peran_tugas
+      FROM mitra m WHERE m.id = ?`).get(k.id, mitra_id) as { nama: string; sobat_id: string | null; kecamatan: string | null; peran_tugas: string | null } | undefined;
+    if (!m) return null;
+    const o = otomatis.get(mitra_id);
+    const mn = manual.filter((x) => x.mitra_id === mitra_id);
+    const g = gab.get(mitra_id);
+    return {
+      mitra_id, nama: m.nama, sobat_id: m.sobat_id, kecamatan: m.kecamatan, peran: o?.peran || m.peran_tugas || '',
+      otomatis: o?.skor ?? null, komponen: o?.komponen ?? null,
+      manual: g?.manual ?? null, bintang: mn.length ? Math.round((mn.reduce((a, x) => a + x.nilai, 0) / mn.length) * 10) / 10 : null,
+      penilaian: mn.map((x) => ({ ...x, milikSaya: x.penilai_id === saya.id })),
+      skor: g?.skor ?? null,
+    };
+  }).filter(<T,>(x: T | null): x is T => x !== null)
+    .sort((a, b) => (b.skor ?? -1) - (a.skor ?? -1) || a.nama.localeCompare(b.nama))
+    .map((r, i) => ({ ...r, peringkat: r.skor !== null ? i + 1 : null }));
+  return c.json({ nilai: rows, bobot: { kecepatan: 40, frekuensi: 30, volumeCepat: 30, otomatis: 70, manual: 30 }, bolehMenilai: saya.peran === 'admin' || saya.peran === 'operator' });
+});
+
+/** Penilaian manual (admin & operator): 1–5 untuk ketepatan waktu, kualitas data, sikap/komunikasi + catatan.
+    Satu penilaian per penilai per mitra per kegiatan; disimpan ulang = diperbarui. */
+const ASPEK = ['ketepatan', 'kualitas', 'sikap'] as const;
+function hanyaPenilai(c: { get: (k: 'pengguna') => { peran: string } }) {
+  if (!['admin', 'operator'].includes(c.get('pengguna').peran)) throw new GagalError('Penilaian manual hanya untuk admin dan operator.', 403);
+}
+progres.put('/progres/kegiatan/:id/nilai/:mitra', async (c) => {
+  hanyaPenilai(c);
+  const k = idKegiatan(c.req.param('id'));
+  const mitraId = Number(c.req.param('mitra'));
+  const m = db.prepare('SELECT id, nama FROM mitra WHERE id = ? AND dihapus IS NULL').get(mitraId) as { id: number; nama: string } | undefined;
+  if (!m) throw new GagalError('Mitra tidak ditemukan.', 404);
+  const ikut = db.prepare('SELECT 1 FROM penugasan WHERE kegiatan_id = ? AND mitra_id = ? UNION SELECT 1 FROM nilai_mitra WHERE kegiatan_id = ? AND mitra_id = ?').get(k.id, m.id, k.id, m.id);
+  if (!ikut) throw new GagalError('Mitra ini tidak bertugas di kegiatan ini.');
+  const b = await c.req.json().catch(() => ({})) as Record<string, unknown>;
+  const v = ASPEK.map((a) => {
+    const n = Number(b[a]);
+    if (!Number.isInteger(n) || n < 1 || n > 5) throw new GagalError('Setiap aspek dinilai 1 sampai 5 bintang.');
+    return n;
+  });
+  const catatan = b.catatan == null ? null : String(b.catatan).trim().slice(0, 500) || null;
+  const nilai = Math.round((v.reduce((a, x) => a + x, 0) / v.length) * 100) / 100;
+  const p = c.get('pengguna');
+  db.prepare(`INSERT INTO nilai_manual (kegiatan_id, mitra_id, penilai_id, penilai_nama, ketepatan, kualitas, sikap, nilai, catatan)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (kegiatan_id, mitra_id, penilai_id) DO UPDATE SET penilai_nama = excluded.penilai_nama, ketepatan = excluded.ketepatan,
+      kualitas = excluded.kualitas, sikap = excluded.sikap, nilai = excluded.nilai, catatan = excluded.catatan, diubah = datetime('now','localtime')`)
+    .run(k.id, m.id, p.id, p.nama, v[0], v[1], v[2], nilai, catatan);
+  catat(p.nama, 'Nilai mitra', `${m.nama} di ${k.nama}: ${nilai}/5 (tepat waktu ${v[0]}, kualitas ${v[1]}, sikap ${v[2]})`);
+  return c.json({ ok: true, nilai });
+});
+progres.delete('/progres/kegiatan/:id/nilai/:mitra', (c) => {
+  hanyaPenilai(c);
+  const k = idKegiatan(c.req.param('id'));
+  const p = c.get('pengguna');
+  const r = db.prepare('DELETE FROM nilai_manual WHERE kegiatan_id = ? AND mitra_id = ? AND penilai_id = ?').run(k.id, Number(c.req.param('mitra')), p.id);
+  if (r.changes) catat(p.nama, 'Hapus nilai mitra', `${k.nama} · mitra #${c.req.param('mitra')}`);
+  return c.json({ ok: true });
 });
 
 /** Mitra unggulan: rata-rata skor dari semua kegiatan yang dinilai — umum atau per Kedeputian */
@@ -440,19 +503,21 @@ progres.get('/progres/unggulan', batasProgres, (c) => {
   const tahun = Number(c.req.query('tahun')) || new Date().getFullYear();
   const dep = c.req.query('kedeputian') || '';
   const peran = c.req.query('peran') || '';
-  const rows = db.prepare(`SELECT n.mitra_id, n.peran, n.skor, k.id AS kegiatan_id, k.nama AS kegiatan, k.ro, k.mak, k.pok_info,
+  // skor gabungan = 70% otomatis (progres) + 30% penilaian manual admin/operator (lihat view nilai_gabungan)
+  const rows = db.prepare(`SELECT n.mitra_id, COALESCE((SELECT GROUP_CONCAT(DISTINCT p.peran) FROM penugasan p WHERE p.kegiatan_id = n.kegiatan_id AND p.mitra_id = n.mitra_id), '') AS peran,
+      n.skor, n.otomatis, n.manual, k.id AS kegiatan_id, k.nama AS kegiatan, k.ro, k.mak, k.pok_info,
       m.nama, m.sobat_id, m.kecamatan, m.status
-    FROM nilai_mitra n JOIN kegiatan k ON k.id = n.kegiatan_id JOIN mitra m ON m.id = n.mitra_id
+    FROM nilai_gabungan n JOIN kegiatan k ON k.id = n.kegiatan_id JOIN mitra m ON m.id = n.mitra_id
     WHERE k.dihapus IS NULL AND m.dihapus IS NULL AND (substr(k.tanggal_mulai,1,4) = ? OR substr(k.tanggal_selesai,1,4) = ?)`).all(String(tahun), String(tahun)) as
-    { mitra_id: number; peran: string; skor: number; kegiatan_id: number; kegiatan: string; ro: string | null; mak: string | null; pok_info: string | null; nama: string; sobat_id: string | null; kecamatan: string | null; status: string }[];
-  const peta = new Map<number, { mitra_id: number; nama: string; sobat_id: string | null; kecamatan: string | null; status: string; skor: number[]; kegiatan: { id: number; nama: string; skor: number; peran: string }[]; kedeputian: Set<string> }>();
+    { mitra_id: number; peran: string; skor: number; otomatis: number | null; manual: number | null; kegiatan_id: number; kegiatan: string; ro: string | null; mak: string | null; pok_info: string | null; nama: string; sobat_id: string | null; kecamatan: string | null; status: string }[];
+  const peta = new Map<number, { mitra_id: number; nama: string; sobat_id: string | null; kecamatan: string | null; status: string; skor: number[]; kegiatan: { id: number; nama: string; skor: number; otomatis: number | null; manual: number | null; peran: string }[]; kedeputian: Set<string> }>();
   for (const r of rows) {
     const ro = r.ro ?? roDariMak(r.mak ?? (r.pok_info ? JSON.parse(r.pok_info).mak : null));
     const d = kedeputianDariRo(ro);
     if (dep && d?.kode !== dep) continue;
-    if (peran && r.peran !== peran) continue;
+    if (peran && !r.peran.split(',').includes(peran)) continue;
     const g = peta.get(r.mitra_id) ?? { mitra_id: r.mitra_id, nama: r.nama, sobat_id: r.sobat_id, kecamatan: r.kecamatan, status: r.status, skor: [], kegiatan: [], kedeputian: new Set() };
-    g.skor.push(r.skor); g.kegiatan.push({ id: r.kegiatan_id, nama: r.kegiatan, skor: r.skor, peran: r.peran });
+    g.skor.push(r.skor); g.kegiatan.push({ id: r.kegiatan_id, nama: r.kegiatan, skor: r.skor, otomatis: r.otomatis, manual: r.manual, peran: r.peran });
     if (d) g.kedeputian.add(d.nama);
     peta.set(r.mitra_id, g);
   }

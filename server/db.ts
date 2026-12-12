@@ -413,6 +413,35 @@ const MIGRASI: string[] = [
   );
   CREATE INDEX idx_nilai_mitra_mitra ON nilai_mitra(mitra_id);
   `,
+  /* 14 — Penilaian MANUAL mitra per kegiatan oleh admin/operator (1–5 bintang per aspek + catatan).
+     nilai_gabungan = skor akhir per (kegiatan, mitra): 70% otomatis (progres) + 30% manual (rata-rata penilai);
+     bila hanya salah satu yang ada, itulah skornya. Skala manual 1–5 → 0–100. */ `
+  CREATE TABLE nilai_manual (
+    kegiatan_id INTEGER NOT NULL REFERENCES kegiatan(id) ON DELETE CASCADE,
+    mitra_id INTEGER NOT NULL REFERENCES mitra(id) ON DELETE CASCADE,
+    penilai_id INTEGER NOT NULL,
+    penilai_nama TEXT NOT NULL,
+    ketepatan INTEGER NOT NULL CHECK (ketepatan BETWEEN 1 AND 5),
+    kualitas INTEGER NOT NULL CHECK (kualitas BETWEEN 1 AND 5),
+    sikap INTEGER NOT NULL CHECK (sikap BETWEEN 1 AND 5),
+    nilai REAL NOT NULL,
+    catatan TEXT,
+    dibuat TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    diubah TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (kegiatan_id, mitra_id, penilai_id)
+  );
+  CREATE INDEX idx_nilai_manual_mitra ON nilai_manual(mitra_id);
+  CREATE VIEW nilai_gabungan AS
+  SELECT kegiatan_id, mitra_id, MAX(otomatis) AS otomatis, MAX(manual) AS manual, MAX(penilai) AS penilai,
+    CASE WHEN MAX(otomatis) IS NULL THEN MAX(manual)
+         WHEN MAX(manual) IS NULL THEN MAX(otomatis)
+         ELSE ROUND(0.7 * MAX(otomatis) + 0.3 * MAX(manual), 1) END AS skor
+  FROM (
+    SELECT kegiatan_id, mitra_id, MAX(skor) AS otomatis, NULL AS manual, NULL AS penilai FROM nilai_mitra GROUP BY kegiatan_id, mitra_id
+    UNION ALL
+    SELECT kegiatan_id, mitra_id, NULL, ROUND(AVG((nilai - 1) * 25.0), 1), COUNT(*) FROM nilai_manual GROUP BY kegiatan_id, mitra_id
+  ) GROUP BY kegiatan_id, mitra_id;
+  `,
 ];
 
 
@@ -557,7 +586,7 @@ export function transaksi<T>(fn: () => T): T {
 
 /* ---------------- Cadangan data (format JSON, bisa dipulihkan dari menu Pengaturan) ----------------
  * Catatan: tabel `undangan` sengaja tidak dicadangkan (tautan undangan bersifat sementara). */
-export const TABEL_CADANGAN = ['pengaturan', 'pengguna', 'mitra', 'kegiatan', 'penugasan', 'nomor_dokumen', 'spk_bulan', 'batas_honor', 'sbml', 'riwayat', 'progres_impor', 'progres_baris', 'progres_fasih', 'dokumen_terbit', 'progres_petugas', 'nilai_mitra'];
+export const TABEL_CADANGAN = ['pengaturan', 'pengguna', 'mitra', 'kegiatan', 'penugasan', 'nomor_dokumen', 'spk_bulan', 'batas_honor', 'sbml', 'riwayat', 'progres_impor', 'progres_baris', 'progres_fasih', 'dokumen_terbit', 'progres_petugas', 'nilai_mitra', 'nilai_manual'];
 /** Tabel yang ikut diekspor tetapi TIDAK ditimpa saat pemulihan (akun & jejak audit tetap milik server ini) */
 const TABEL_TIDAK_DITIMPA = ['pengguna', 'riwayat'];
 /** Kolom rahasia yang tidak pernah ikut file cadangan */
