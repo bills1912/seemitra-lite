@@ -33,6 +33,31 @@ export async function buatExcel(namaSheet: string, kolom: Kolom[], baris: Record
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
+/** Excel beberapa lembar. `total` = baris jumlah (tebal) di akhir lembar. */
+export async function buatExcelBanyak(lembar: { nama: string; judul?: string; kolom: Kolom[]; baris: Record<string, unknown>[]; total?: Record<string, unknown> }[]) {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Seemitra Lite';
+  for (const l of lembar) {
+    const ws = wb.addWorksheet(l.nama.slice(0, 31));
+    let mulai = 1;
+    if (l.judul) { ws.getCell(1, 1).value = l.judul; ws.getCell(1, 1).font = { bold: true, size: 13 }; mulai = 3; }
+    l.kolom.forEach((k, i) => {
+      const sel = ws.getCell(mulai, i + 1);
+      sel.value = k.judul;
+      sel.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      sel.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
+      sel.alignment = { vertical: 'middle', wrapText: true };
+      ws.getColumn(i + 1).width = k.lebar ?? 18;
+      if (k.uang) ws.getColumn(i + 1).numFmt = '"Rp"#,##0';
+    });
+    const semua = l.total ? [...l.baris, l.total] : l.baris;
+    semua.forEach((b, r) => l.kolom.forEach((k, i) => { ws.getCell(mulai + 1 + r, i + 1).value = (b[k.kunci] ?? '') as ExcelJS.CellValue; }));
+    if (l.total) ws.getRow(mulai + semua.length).font = { bold: true };
+    ws.views = [{ state: 'frozen', ySplit: mulai }];
+  }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
 const normal = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** Membaca teks CSV (pemisah koma, titik koma, atau tab — dideteksi otomatis). */

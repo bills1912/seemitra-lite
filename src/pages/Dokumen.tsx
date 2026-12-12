@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, FileCheck2, FileSignature, RotateCcw, Settings2, Users } from 'lucide-react';
+import { CheckCircle2, Download, FileCheck2, FileSignature, RotateCcw, Settings2, Users } from 'lucide-react';
 import { api, segarkan, unduhFile } from '../lib/api';
 import { useUmpan } from '../components/umpan';
 import { useSaya } from '../lib/hooks';
@@ -89,7 +89,11 @@ export function Dokumen() {
   return (
     <div>
       <KepalaHalaman judul="SPK & BAST" sub="Dibuat per bulan kegiatan (menurut tanggal pelaksanaan), menggabungkan semua kegiatan mitra di bulan tersebut."
-        aksi={<PemilihBulan nilai={bulan} ubah={(b) => setParam({ bulan: b }, { replace: true })} />} />
+        aksi={<>
+          <Tombol varian="kedua" ikon={<Download className="size-4" />}
+            onClick={() => unduhFile(`/dokumen/rekap?tahun=${bulan.slice(0, 4)}`).catch((e) => beritahu('galat', e.message))}>Rekap SPK & BAST {bulan.slice(0, 4)}</Tombol>
+          <PemilihBulan nilai={bulan} ubah={(b) => setParam({ bulan: b }, { replace: true })} />
+        </>} />
 
       {!data ? <Memuat /> : data.mitra.length === 0 ? (
         <Kartu><Kosong ikon={<FileSignature className="size-7" />} judul={`Belum ada mitra dengan honor ${labelBulan(bulan)}`}

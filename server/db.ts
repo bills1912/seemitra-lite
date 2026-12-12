@@ -442,6 +442,13 @@ const MIGRASI: string[] = [
     SELECT kegiatan_id, mitra_id, NULL, ROUND(AVG((nilai - 1) * 25.0), 1), COUNT(*) FROM nilai_manual GROUP BY kegiatan_id, mitra_id
   ) GROUP BY kegiatan_id, mitra_id;
   `,
+  /* 15 — Salinan angka saat SPK/BAST dibuat (bukti penggunaan anggaran): honor, MAK, nomor, rincian peran.
+     Baris lama (sebelum migrasi ini) kosong → rekap memakai angka penugasan saat ini. */ `
+  ALTER TABLE dokumen_terbit ADD COLUMN honor REAL;
+  ALTER TABLE dokumen_terbit ADD COLUMN mak TEXT;
+  ALTER TABLE dokumen_terbit ADD COLUMN nomor TEXT;
+  ALTER TABLE dokumen_terbit ADD COLUMN rincian TEXT;
+  `,
 ];
 
 

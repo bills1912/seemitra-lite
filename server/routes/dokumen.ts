@@ -11,9 +11,11 @@ import path from 'node:path';
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 import { db, ambilPengaturan, catat, folderTemplate, transaksi } from '../db.ts';
-import { wajibAdmin, type Env } from '../auth.ts';
+import { bolehEkspor, PESAN_TANPA_IZIN_EKSPOR, wajibAdmin, type Env } from '../auth.ts';
 import { rekapBulan } from './laporan.ts';
 import { unduh } from './data.ts';
+import { buatExcelBanyak } from '../excel.ts';
+import { batasiPengguna } from '../pembatas.ts';
 import { akhirBulan, angka, GagalError, hari, isiNomor, labelBulan, namaBulan, rupiah, tanggalPanjang, terbilang, keTanggal } from '../util.ts';
 import { catatDokumenTerbit } from './progres.ts';
 
@@ -217,7 +219,10 @@ dokumen.post('/dokumen/spk', async (c) => {
   } catch (e) {
     throw new GagalError(jelaskanGalatTemplate(e));
   }
-  catatDokumenTerbit('spk', b.bulan, baris.flatMap((m) => m.tugas.map((t) => ({ mitra_id: m.mitra_id, kegiatan_id: t.kegiatan_id }))), c.get('pengguna').nama);
+  catatDokumenTerbit('spk', b.bulan, baris.flatMap((m) => m.tugas.map((t) => ({
+    mitra_id: m.mitra_id, kegiatan_id: t.kegiatan_id, peran: t.peran, volume: t.volume, satuan: t.satuan, tarif: t.tarif, honor: t.honor,
+    mak: infoKegiatan.get(t.kegiatan_id)?.mak ?? null, nomor: isiNomor(p.format_nomor_spk, urut.get(m.mitra_id)!, b.bulan),
+  }))), c.get('pengguna').nama);
   catat(c.get('pengguna').nama, 'Buat SPK', `${labelBulan(b.bulan)} — ${baris.length} mitra`);
   const nama = baris.length === 1 ? `SPK ${baris[0].nama} - ${labelBulan(b.bulan)}.docx` : `SPK ${labelBulan(b.bulan)}.docx`;
   return unduh(c, hasil, nama, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
@@ -268,7 +273,11 @@ dokumen.post('/dokumen/bast', async (c) => {
     throw new GagalError(jelaskanGalatTemplate(e));
   }
   const kg = b.kegiatan_id ? (db.prepare('SELECT nama FROM kegiatan WHERE id = ?').get(b.kegiatan_id) as { nama: string })?.nama : null;
-  catatDokumenTerbit('bast', b.bulan, baris.flatMap((m) => m.tugas.map((t) => ({ mitra_id: m.mitra_id, kegiatan_id: t.kegiatan_id }))), c.get('pengguna').nama);
+  const makKegiatan = new Map((db.prepare('SELECT id, mak FROM kegiatan').all() as { id: number; mak: string | null }[]).map((k) => [k.id, k.mak]));
+  catatDokumenTerbit('bast', b.bulan, baris.flatMap((m) => m.tugas.map((t) => ({
+    mitra_id: m.mitra_id, kegiatan_id: t.kegiatan_id, peran: t.peran, volume: t.volume, satuan: t.satuan, tarif: t.tarif, honor: t.honor,
+    mak: makKegiatan.get(t.kegiatan_id) ?? null, nomor: isiNomor(p.format_nomor_bast, urut.get(m.mitra_id)!, b.bulan),
+  }))), c.get('pengguna').nama);
   catat(c.get('pengguna').nama, 'Buat BAST', `${kg ?? 'Semua kegiatan'} ${labelBulan(b.bulan)} — ${baris.length} mitra`);
   const nama = `BAST ${kg ? kg + ' ' : ''}${baris.length === 1 ? baris[0].nama + ' ' : ''}- ${labelBulan(b.bulan)}.docx`;
   return unduh(c, hasil, nama, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
@@ -280,3 +289,116 @@ function umum(p: ReturnType<typeof ambilPengaturan>) {
     ppk_nama: p.ppk_nama, ppk_nip: p.ppk_nip, ppk_jabatan: p.ppk_jabatan,
   };
 }
+
+/* ================= Rekap SPK & BAST yang sudah diadministrasikan (bukti penggunaan anggaran) =================
+   Sementara: rekap total per bulan + rincian + per MAK dalam satu Excel. Bila nanti ada template resmi, ganti di sini.
+   Angka diambil dari salinan saat dokumen dibuat (dokumen_terbit.honor/rincian); dokumen lama (sebelum v1.12)
+   memakai angka penugasan saat ini dan ditandai "angka saat ini". */
+dokumen.get('/dokumen/rekap', batasiPengguna('rekap-dokumen', 20, 60_000, 'Terlalu sering mengunduh rekap. Coba lagi sebentar.'), async (c) => {
+  const p = c.get('pengguna');
+  if (!bolehEkspor(p)) throw new GagalError(PESAN_TANPA_IZIN_EKSPOR, 403);
+  const tahun = String(Number(c.req.query('tahun')) || new Date().getFullYear());
+  const rows = db.prepare(`SELECT d.jenis, d.bulan, d.mitra_id, d.kegiatan_id, d.waktu, d.oleh, d.honor, d.mak, d.nomor, d.rincian,
+      m.nama, m.sobat_id, k.nama AS kegiatan, k.mak AS mak_kini, k.satuan,
+      (SELECT SUM(p.volume * p.tarif) FROM penugasan p WHERE p.kegiatan_id = d.kegiatan_id AND p.mitra_id = d.mitra_id) AS honor_kini,
+      (SELECT GROUP_CONCAT(p.peran || ':' || p.volume || ':' || p.tarif, '|') FROM penugasan p WHERE p.kegiatan_id = d.kegiatan_id AND p.mitra_id = d.mitra_id) AS rincian_kini
+    FROM dokumen_terbit d JOIN mitra m ON m.id = d.mitra_id JOIN kegiatan k ON k.id = d.kegiatan_id
+    WHERE substr(d.bulan, 1, 4) = ? ORDER BY d.bulan, m.nama COLLATE NOCASE, k.nama`).all(tahun) as Record<string, any>[];
+  if (!rows.length) throw new GagalError(`Belum ada SPK/BAST yang dibuat untuk tahun ${tahun}.`, 404);
+
+  // satu baris per (bulan, mitra, kegiatan) dengan kolom SPK & BAST berdampingan
+  type Baris = { bulan: string; nama: string; sobat_id: string; kegiatan: string; mak: string; peran: string; volume: string; satuan: string; tarif: string;
+    honor: number; sumber: string; nomor_spk: string; spk: string; nomor_bast: string; bast: string; adaSpk: boolean; adaBast: boolean; honorSpk: number; honorBast: number; mitra_id: number };
+  const peta = new Map<string, Baris>();
+  for (const r of rows) {
+    const k = `${r.bulan}|${r.mitra_id}|${r.kegiatan_id}`;
+    const rinci: { peran: string; volume: number; tarif: number }[] = r.rincian ? JSON.parse(r.rincian)
+      : String(r.rincian_kini ?? '').split('|').filter(Boolean).map((x: string) => { const [peran, volume, tarif] = x.split(':'); return { peran, volume: Number(volume), tarif: Number(tarif) }; });
+    const honor = r.honor ?? r.honor_kini ?? 0;
+    const b = peta.get(k) ?? {
+      bulan: r.bulan, nama: r.nama, sobat_id: r.sobat_id ?? '', kegiatan: r.kegiatan, mak: r.mak ?? r.mak_kini ?? '', satuan: r.satuan ?? '',
+      peran: rinci.map((x) => x.peran).join(', '), volume: rinci.map((x) => angka(x.volume)).join(', '), tarif: rinci.map((x) => rupiah(x.tarif)).join(', '),
+      honor, sumber: r.honor == null ? 'angka saat ini' : 'saat dokumen dibuat', nomor_spk: '', spk: '', nomor_bast: '', bast: '',
+      adaSpk: false, adaBast: false, honorSpk: 0, honorBast: 0, mitra_id: r.mitra_id,
+    };
+    const ket = `${r.waktu}${r.oleh ? ` · ${r.oleh}` : ''}`;
+    if (r.jenis === 'spk') { b.adaSpk = true; b.honorSpk = honor; b.nomor_spk = r.nomor ?? ''; b.spk = ket; }
+    else { b.adaBast = true; b.honorBast = honor; b.nomor_bast = r.nomor ?? ''; b.bast = ket; }
+    if (r.jenis === 'spk' || !b.adaSpk) b.honor = honor;
+    peta.set(k, b);
+  }
+  const rincian = [...peta.values()];
+
+  // rekap per bulan (+ total honor yang dialokasikan pada bulan itu sebagai pembanding)
+  const bulanAda = [...new Set(rincian.map((r) => r.bulan))].sort();
+  const perBulan = bulanAda.map((bulan) => {
+    const isi = rincian.filter((r) => r.bulan === bulan);
+    const alokasi = rekapBulan(bulan);
+    const totalAlokasi = alokasi.reduce((a, m) => a + m.total, 0);
+    const nilaiSpk = isi.reduce((a, r) => a + (r.adaSpk ? r.honorSpk : 0), 0);
+    const nilaiBast = isi.reduce((a, r) => a + (r.adaBast ? r.honorBast : 0), 0);
+    return {
+      bulan: labelBulan(bulan),
+      mitra_spk: new Set(isi.filter((r) => r.adaSpk).map((r) => r.mitra_id)).size,
+      mitra_bast: new Set(isi.filter((r) => r.adaBast).map((r) => r.mitra_id)).size,
+      kegiatan: new Set(isi.map((r) => r.kegiatan)).size,
+      nilai_spk: nilaiSpk, nilai_bast: nilaiBast,
+      alokasi: totalAlokasi, mitra_alokasi: alokasi.length,
+      persen_spk: totalAlokasi ? Math.round((nilaiSpk / totalAlokasi) * 1000) / 10 : null,
+      persen_bast: totalAlokasi ? Math.round((nilaiBast / totalAlokasi) * 1000) / 10 : null,
+    };
+  });
+  const jml = (k: keyof (typeof perBulan)[number]) => perBulan.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const total = { bulan: 'JUMLAH', mitra_spk: jml('mitra_spk'), mitra_bast: jml('mitra_bast'), kegiatan: jml('kegiatan'), nilai_spk: jml('nilai_spk'), nilai_bast: jml('nilai_bast'), alokasi: jml('alokasi'), mitra_alokasi: jml('mitra_alokasi'),
+    persen_spk: jml('alokasi') ? Math.round((jml('nilai_spk') / jml('alokasi')) * 1000) / 10 : null, persen_bast: jml('alokasi') ? Math.round((jml('nilai_bast') / jml('alokasi')) * 1000) / 10 : null };
+
+  // per MAK per bulan
+  const makPeta = new Map<string, { bulan: string; mak: string; kegiatan: Set<string>; mitra: Set<number>; nilai_spk: number; nilai_bast: number }>();
+  for (const r of rincian) {
+    const k = `${r.bulan}|${r.mak}`;
+    const g = makPeta.get(k) ?? { bulan: r.bulan, mak: r.mak || '(tanpa MAK)', kegiatan: new Set(), mitra: new Set(), nilai_spk: 0, nilai_bast: 0 };
+    g.kegiatan.add(r.kegiatan); g.mitra.add(r.mitra_id);
+    if (r.adaSpk) g.nilai_spk += r.honorSpk;
+    if (r.adaBast) g.nilai_bast += r.honorBast;
+    makPeta.set(k, g);
+  }
+  const perMak = [...makPeta.values()].sort((a, b) => a.bulan.localeCompare(b.bulan) || a.mak.localeCompare(b.mak))
+    .map((g) => ({ bulan: labelBulan(g.bulan), mak: g.mak, kegiatan: [...g.kegiatan].join('; '), mitra: g.mitra.size, nilai_spk: g.nilai_spk, nilai_bast: g.nilai_bast }));
+
+  const satker = p.satker ? `${p.satker.nama}` : '';
+  const buf = await buatExcelBanyak([
+    {
+      nama: 'Rekap per Bulan', judul: `Rekap SPK & BAST Mitra Tahun ${tahun}${satker ? ` — ${satker}` : ''}`,
+      kolom: [
+        { judul: 'Bulan Kegiatan', kunci: 'bulan', lebar: 18 }, { judul: 'Mitra ber-SPK', kunci: 'mitra_spk', lebar: 12 }, { judul: 'Mitra ber-BAST', kunci: 'mitra_bast', lebar: 12 },
+        { judul: 'Jumlah Kegiatan', kunci: 'kegiatan', lebar: 12 }, { judul: 'Nilai SPK', kunci: 'nilai_spk', uang: true, lebar: 18 }, { judul: 'Nilai BAST', kunci: 'nilai_bast', uang: true, lebar: 18 },
+        { judul: 'Total Honor Dialokasikan', kunci: 'alokasi', uang: true, lebar: 20 }, { judul: 'Mitra Dialokasikan', kunci: 'mitra_alokasi', lebar: 12 },
+        { judul: '% Nilai ber-SPK', kunci: 'persen_spk', lebar: 11 }, { judul: '% Nilai ber-BAST', kunci: 'persen_bast', lebar: 11 },
+      ],
+      baris: perBulan, total,
+    },
+    {
+      nama: 'Rincian', judul: `Rincian SPK & BAST per Mitra dan Kegiatan — ${tahun}`,
+      kolom: [
+        { judul: 'Bulan Kegiatan', kunci: 'bulan_label', lebar: 16 }, { judul: 'Nomor SPK', kunci: 'nomor_spk', lebar: 26 }, { judul: 'Nomor BAST', kunci: 'nomor_bast', lebar: 26 },
+        { judul: 'Nama Mitra', kunci: 'nama', lebar: 26 }, { judul: 'Sobat ID', kunci: 'sobat_id', lebar: 15 }, { judul: 'Kegiatan', kunci: 'kegiatan', lebar: 30 },
+        { judul: 'Kode Beban Anggaran (MAK)', kunci: 'mak', lebar: 34 }, { judul: 'Peran', kunci: 'peran', lebar: 12 }, { judul: 'Volume', kunci: 'volume', lebar: 10 },
+        { judul: 'Satuan', kunci: 'satuan', lebar: 10 }, { judul: 'Harga Satuan', kunci: 'tarif', lebar: 14 }, { judul: 'Honor', kunci: 'honor', uang: true, lebar: 16 },
+        { judul: 'SPK Dibuat', kunci: 'spk', lebar: 26 }, { judul: 'BAST Dibuat', kunci: 'bast', lebar: 26 }, { judul: 'Sumber Angka', kunci: 'sumber', lebar: 18 },
+      ],
+      baris: rincian.map((r) => ({ ...r, bulan_label: labelBulan(r.bulan), spk: r.spk || 'belum', bast: r.bast || 'belum' })),
+      total: { bulan_label: 'JUMLAH', honor: rincian.reduce((a, r) => a + r.honor, 0) },
+    },
+    {
+      nama: 'Per MAK', judul: `Nilai SPK & BAST per Kode Beban Anggaran — ${tahun}`,
+      kolom: [
+        { judul: 'Bulan Kegiatan', kunci: 'bulan', lebar: 16 }, { judul: 'Kode Beban Anggaran (MAK)', kunci: 'mak', lebar: 36 }, { judul: 'Kegiatan', kunci: 'kegiatan', lebar: 40 },
+        { judul: 'Jumlah Mitra', kunci: 'mitra', lebar: 11 }, { judul: 'Nilai SPK', kunci: 'nilai_spk', uang: true, lebar: 18 }, { judul: 'Nilai BAST', kunci: 'nilai_bast', uang: true, lebar: 18 },
+      ],
+      baris: perMak, total: { bulan: 'JUMLAH', nilai_spk: perMak.reduce((a, r) => a + r.nilai_spk, 0), nilai_bast: perMak.reduce((a, r) => a + r.nilai_bast, 0) },
+    },
+  ]);
+  catat(p.nama, 'Unduh rekap SPK & BAST', `${tahun}: ${rincian.length} baris, ${perBulan.length} bulan`);
+  return unduh(c, buf, `Rekap SPK BAST ${tahun}.xlsx`);
+});
+

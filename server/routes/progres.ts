@@ -220,10 +220,22 @@ function administrasi(kegiatanIds: number[]): Map<number, Adm> {
 }
 
 /** Dicatat saat SPK/BAST dibuat (dipanggil dari rute dokumen) */
-export function catatDokumenTerbit(jenis: 'spk' | 'bast', bulan: string, tugas: { mitra_id: number; kegiatan_id: number }[], oleh: string) {
-  const st = db.prepare(`INSERT INTO dokumen_terbit (jenis, bulan, mitra_id, kegiatan_id, oleh) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(jenis, bulan, mitra_id, kegiatan_id) DO UPDATE SET waktu = datetime('now','localtime'), oleh = excluded.oleh`);
-  transaksi(() => { for (const t of tugas) st.run(jenis, bulan, t.mitra_id, t.kegiatan_id, oleh); });
+export type TugasTerbit = { mitra_id: number; kegiatan_id: number; peran?: string; volume?: number; satuan?: string; tarif?: number; honor?: number; mak?: string | null; nomor?: string | null };
+/** Catat SPK/BAST yang dibuat + salinan angkanya saat itu (honor, MAK, nomor, rincian per peran) sebagai bukti anggaran. */
+export function catatDokumenTerbit(jenis: 'spk' | 'bast', bulan: string, tugas: TugasTerbit[], oleh: string) {
+  // satu mitra bisa punya beberapa peran di satu kegiatan → digabung per (mitra, kegiatan)
+  const gabung = new Map<string, { mitra_id: number; kegiatan_id: number; honor: number; mak: string | null; nomor: string | null; rincian: object[] }>();
+  for (const t of tugas) {
+    const k = `${t.mitra_id}:${t.kegiatan_id}`;
+    const g = gabung.get(k) ?? { mitra_id: t.mitra_id, kegiatan_id: t.kegiatan_id, honor: 0, mak: t.mak ?? null, nomor: t.nomor ?? null, rincian: [] };
+    g.honor += t.honor ?? 0;
+    if (t.peran) g.rincian.push({ peran: t.peran, volume: t.volume, satuan: t.satuan, tarif: t.tarif, honor: t.honor });
+    gabung.set(k, g);
+  }
+  const st = db.prepare(`INSERT INTO dokumen_terbit (jenis, bulan, mitra_id, kegiatan_id, oleh, honor, mak, nomor, rincian) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(jenis, bulan, mitra_id, kegiatan_id) DO UPDATE SET waktu = datetime('now','localtime'), oleh = excluded.oleh,
+      honor = excluded.honor, mak = excluded.mak, nomor = excluded.nomor, rincian = excluded.rincian`);
+  transaksi(() => { for (const g of gabung.values()) st.run(jenis, bulan, g.mitra_id, g.kegiatan_id, oleh, g.honor, g.mak, g.nomor, g.rincian.length ? JSON.stringify(g.rincian) : null); });
 }
 
 /* ================= Bantuan ================= */

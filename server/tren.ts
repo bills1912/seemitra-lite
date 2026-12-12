@@ -89,15 +89,24 @@ export function lengkapiImporLama(kegiatanId: number, kategoriStatus: (n: string
 
 /* ================= Deret waktu & deteksi ================= */
 const hari = (t: string) => t.slice(0, 10);
+const tambahSehari = (t: string) => new Date(Date.parse(`${t}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
 const selisihHari = (a: string, b: string) => Math.round((Date.parse(`${hari(b)}T00:00:00Z`) - Date.parse(`${hari(a)}T00:00:00Z`)) / 864e5);
 
 export type Indikasi = 'belum_mulai' | 'stagnan' | 'lambat' | 'wajar' | 'selesai';
-export type TitikTren = { tanggal: string; kirim: number; tersentuh: number; selesai: number; ditolak: number; total: number };
+export type TitikTren = { tanggal: string; kirim: number; tersentuh: number; selesai: number; terkirim: number; draf: number; ditolak: number; total: number };
+/** Aktivitas satu hari kalender (seperti EWS SE2026): pertambahan per status dibanding hari sebelumnya. */
+export type HariAktivitas = { tanggal: string; adaData: boolean; selesai: number; terkirim: number; draf: number; ditolak: number; kirimKum: number; persen: number };
 export type TrenPetugas = {
   kunci: string; nama: string; email: string | null; peran: string;
   total: number; kirim: number; persen: number; harapan: number;
   seri: TitikTren[]; tambahHarian: number[];
   hariTanpaKemajuan: number; lajuPerHari: number;
+  /** aktivitas per hari kalender dari impor pertama s.d. terakhir (hari tanpa impor = adaData false) */
+  harian: HariAktivitas[];
+  /** tanggal terakhir ada pergerakan (kiriman bertambah atau assignment mulai dibuka); null = belum pernah */
+  terakhirAktif: string | null; pernahAktif: boolean;
+  /** hari tanpa pergerakan sampai impor terakhir (belum pernah → sejak kegiatan dimulai) */
+  hariIdle: number; hariAktif: number; rataPerHari: number;
   indikasi: Indikasi; alasan: string; lonjakan: string | null;
 };
 
@@ -123,7 +132,7 @@ export function trenKegiatan(k: KegiatanTren) {
     const kk = `${r.kunci}\u0000${r.peran}`;
     const g = per.get(kk) ?? { info: r, titik: new Map() };
     g.info = r; // info terbaru
-    g.titik.set(hari(r.waktu), { tanggal: hari(r.waktu), kirim: r.selesai + r.terkirim, tersentuh: r.total - r.belum, selesai: r.selesai, ditolak: r.ditolak, total: r.total });
+    g.titik.set(hari(r.waktu), { tanggal: hari(r.waktu), kirim: r.selesai + r.terkirim, tersentuh: r.total - r.belum, selesai: r.selesai, terkirim: r.terkirim, draf: r.draf, ditolak: r.ditolak, total: r.total });
     per.set(kk, g);
   }
 
@@ -172,7 +181,32 @@ export function trenKegiatan(k: KegiatanTren) {
         lonjakan = `Melonjak ${naik} assignment pada ${seri[i].tanggal} setelah ${diam || selisihHari(mulai, seri[0].tanggal)} hari diam — periksa apakah benar dicacah di lapangan.`;
       }
     }
-    petugas.push({ kunci: info.kunci, nama: info.nama, email: info.email, peran: info.peran, total, kirim: terakhir.kirim, persen, harapan, seri, tambahHarian, hariTanpaKemajuan, lajuPerHari, indikasi, alasan, lonjakan });
+    // ---- aktivitas harian per hari kalender (seperti EWS SE2026) ----
+    const harian: HariAktivitas[] = [];
+    let terakhirAktif: string | null = null;
+    let sebelum: TitikTren | null = null;
+    if (seri.length) {
+      const peta = new Map(seri.map((x) => [x.tanggal, x]));
+      for (let t = seri[0].tanggal; t <= akhir; t = tambahSehari(t)) {
+        const x = peta.get(t);
+        const ada = !!x && titik.has(t);
+        const kini: TitikTren = x ?? sebelum!;
+        const naik = (a: number, b: number) => Math.max(0, a - b);
+        const h: HariAktivitas = sebelum && kini
+          ? { tanggal: t, adaData: ada, selesai: naik(kini.selesai, sebelum.selesai), terkirim: naik(kini.terkirim, sebelum.terkirim), draf: naik(kini.draf, sebelum.draf), ditolak: naik(kini.ditolak, sebelum.ditolak), kirimKum: kini.kirim, persen: kini.total ? (kini.kirim / kini.total) * 100 : 0 }
+          : { tanggal: t, adaData: ada, selesai: kini.selesai, terkirim: kini.terkirim, draf: kini.draf, ditolak: kini.ditolak, kirimKum: kini.kirim, persen: kini.total ? (kini.kirim / kini.total) * 100 : 0 };
+        const bergerak = sebelum ? kini.kirim > sebelum.kirim || kini.tersentuh > sebelum.tersentuh : kini.tersentuh > 0;
+        if (bergerak) terakhirAktif = t;
+        harian.push(h);
+        sebelum = kini;
+      }
+    }
+    const pernahAktif = terakhir.tersentuh > 0;
+    const hariIdle = terakhirAktif ? selisihHari(terakhirAktif, akhir) : Math.max(0, selisihHari(mulai, akhir));
+    const hariAktif = harian.filter((h) => h.selesai + h.terkirim + h.draf + h.ditolak > 0).length;
+    const rataPerHari = harian.length ? harian.reduce((a, h) => a + h.selesai + h.terkirim, 0) / harian.length : 0;
+    petugas.push({ kunci: info.kunci, nama: info.nama, email: info.email, peran: info.peran, total, kirim: terakhir.kirim, persen, harapan, seri, tambahHarian, hariTanpaKemajuan, lajuPerHari, indikasi, alasan, lonjakan,
+      harian, terakhirAktif, pernahAktif, hariIdle: total && terakhir.kirim >= total ? 0 : hariIdle, hariAktif, rataPerHari });
   }
   const urutan: Record<Indikasi, number> = { belum_mulai: 0, stagnan: 1, lambat: 2, wajar: 3, selesai: 4 };
   petugas.sort((a, b) => urutan[a.indikasi] - urutan[b.indikasi] || a.persen - b.persen || a.nama.localeCompare(b.nama));
