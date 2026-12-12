@@ -6,8 +6,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Info, Star, TrendingUp } from 'lucide-react';
-import { api, queryClient } from '../lib/api';
+import { AlertTriangle, Download, Info, Star, TrendingUp } from 'lucide-react';
+import { api, queryClient, unduhFile } from '../lib/api';
+import { useUmpan } from './umpan';
 import { useAksi } from '../lib/hooks';
 import { cocok, tanggal } from '../lib/format';
 import { Jendela, Kartu, Kolom, KotakCari, Memuat, Paginasi, Segmen, Tombol, cx } from './ui';
@@ -201,6 +202,7 @@ export function TabNilai({ kegiatanId }: { kegiatanId: number }) {
   const [q, setQ] = useState('');
   const [hal, setHal] = useState(1);
   const [nilaiMitra, setNilaiMitra] = useState<BarisNilai | null>(null);
+  const { beritahu } = useUmpan();
   if (isLoading) return <Memuat />;
   if (error || !data) return <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{(error as Error)?.message ?? 'Gagal memuat penilaian.'}</p>;
   const tampil = data.nilai.filter((n) => !q || cocok(`${n.nama} ${n.sobat_id ?? ''}`, q));
@@ -215,7 +217,11 @@ export function TabNilai({ kegiatanId }: { kegiatanId: number }) {
           Penilaian <b>manual</b> oleh admin/operator: 1–5 bintang untuk ketepatan waktu, kualitas data, serta sikap & komunikasi (rata-rata semua penilai).</p>
         <Link to="/progres/unggulan" className="mt-2 inline-block font-semibold text-brand-700 hover:underline">Lihat mitra unggulan dari semua kegiatan →</Link>
       </Kartu>
-      <KotakCari nilai={q} ubah={(v) => { setQ(v); setHal(1); }} placeholder="Cari mitra…" className="sm:max-w-xs" />
+      <div className="flex flex-wrap items-center gap-2">
+        <KotakCari nilai={q} ubah={(v) => { setQ(v); setHal(1); }} placeholder="Cari mitra…" className="min-w-0 flex-1 sm:max-w-xs" />
+        <Tombol varian="kedua" ikon={<Download className="size-4" />} className="ml-auto"
+          onClick={() => unduhFile(`/progres/kegiatan/${kegiatanId}/nilai/excel`).catch((e) => beritahu('galat', e.message))}>Unduh Excel penilaian</Tombol>
+      </div>
       <Kartu className="overflow-x-auto">
         <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-stone-50 text-left text-[11px] font-semibold uppercase tracking-wide text-stone-500">

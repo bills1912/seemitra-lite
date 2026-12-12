@@ -6,10 +6,11 @@
 import { Fragment, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Star } from 'lucide-react';
-import { api } from '../lib/api';
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Download, Star } from 'lucide-react';
+import { api, unduhFile } from '../lib/api';
+import { useUmpan } from '../components/umpan';
 import { cocok } from '../lib/format';
-import { KepalaHalaman, Kartu, Kosong, KotakCari, Memuat, Paginasi, Segmen, cx } from '../components/ui';
+import { KepalaHalaman, Kartu, Kosong, KotakCari, Memuat, Paginasi, Segmen, Tombol, cx } from '../components/ui';
 
 type MitraUnggul = {
   mitra_id: number; nama: string; sobat_id: string | null; kecamatan: string | null; status: string;
@@ -27,6 +28,7 @@ export function ProgresUnggulan() {
     queryKey: ['progres', 'unggulan', tahun, dep],
     queryFn: () => api.get<DataUnggul>(`/progres/unggulan?tahun=${tahun}${dep ? `&kedeputian=${encodeURIComponent(dep)}` : ''}`),
   });
+  const { beritahu } = useUmpan();
   const [q, setQ] = useState('');
   const [hanyaUnggul, setHanyaUnggul] = useState('semua');
   const [buka, setBuka] = useState<number | null>(null);
@@ -38,13 +40,15 @@ export function ProgresUnggulan() {
     <div>
       <Link to="/progres" className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-stone-500 hover:text-brand-700"><ArrowLeft className="size-4" />Progres</Link>
       <KepalaHalaman judul="Mitra unggulan" sub="Peringkat dari penilaian progres semua kegiatan: cepat menuntaskan, rajin mengirim, dan banyak assignment terkirim di awal periode."
-        aksi={
+        aksi={<>
+          <Tombol varian="kedua" ikon={<Download className="size-4" />}
+            onClick={() => unduhFile(`/progres/unggulan/excel?tahun=${tahun}${dep ? `&kedeputian=${encodeURIComponent(dep)}` : ''}`).catch((e) => beritahu('galat', e.message))}>Unduh Excel</Tombol>
           <div className="flex items-center gap-1 rounded-2xl bg-white p-1 shadow-lembut">
             <button onClick={() => atur('tahun', String(tahun - 1))} className="rounded-xl p-2 text-stone-500 hover:bg-stone-100" aria-label="Tahun sebelumnya"><ChevronLeft className="size-4" /></button>
             <span className="min-w-14 text-center text-sm font-bold text-stone-800">{tahun}</span>
             <button onClick={() => atur('tahun', String(tahun + 1))} className="rounded-xl p-2 text-stone-500 hover:bg-stone-100" aria-label="Tahun berikutnya"><ChevronRight className="size-4" /></button>
           </div>
-        } />
+        </>} />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="overflow-x-auto">
           <Segmen id="kedeputian" nilai={dep} ubah={(v) => { atur('kedeputian', v); setHal(1); }} opsi={[{ nilai: '', label: 'Umum' }, ...(data?.kedeputian ?? []).map((d) => ({ nilai: d.kode, label: d.nama }))]} />

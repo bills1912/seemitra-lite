@@ -427,10 +427,8 @@ progres.get('/progres/kegiatan/:id/tren', batasProgres, (c) => {
 
 /** Penilaian mitra pada satu kegiatan: skor otomatis (progres) + penilaian manual admin/operator → skor gabungan.
     Semua petugas mitra kegiatan ini ikut tampil (agar bisa dinilai manual walau belum ada data progres). */
-progres.get('/progres/kegiatan/:id/nilai', batasProgres, (c) => {
-  const k = idKegiatan(c.req.param('id'));
+function daftarNilaiKegiatan(k: { id: number } | Record<string, any>, sayaId: number) {
   if (!(db.prepare('SELECT 1 FROM nilai_mitra WHERE kegiatan_id = ? LIMIT 1').get(k.id)) && db.prepare('SELECT 1 FROM progres_impor WHERE kegiatan_id = ? LIMIT 1').get(k.id)) nilaiUlang(k.id);
-  const saya = c.get('pengguna');
   const mitraIds = db.prepare(`SELECT mitra_id FROM penugasan WHERE kegiatan_id = ? UNION SELECT mitra_id FROM nilai_mitra WHERE kegiatan_id = ?
     UNION SELECT mitra_id FROM nilai_manual WHERE kegiatan_id = ?`).all(k.id, k.id, k.id) as { mitra_id: number }[];
   const otomatis = new Map((db.prepare('SELECT mitra_id, peran, skor, komponen FROM nilai_mitra WHERE kegiatan_id = ? ORDER BY skor DESC').all(k.id) as { mitra_id: number; peran: string; skor: number; komponen: string }[])
@@ -438,23 +436,28 @@ progres.get('/progres/kegiatan/:id/nilai', batasProgres, (c) => {
   const manual = db.prepare('SELECT mitra_id, penilai_id, penilai_nama, ketepatan, kualitas, sikap, nilai, catatan, diubah FROM nilai_manual WHERE kegiatan_id = ? ORDER BY diubah DESC').all(k.id) as
     { mitra_id: number; penilai_id: number; penilai_nama: string; ketepatan: number; kualitas: number; sikap: number; nilai: number; catatan: string | null; diubah: string }[];
   const gab = new Map((db.prepare('SELECT mitra_id, skor, manual FROM nilai_gabungan WHERE kegiatan_id = ?').all(k.id) as { mitra_id: number; skor: number; manual: number | null }[]).map((r) => [r.mitra_id, r]));
-  const rows = mitraIds.map(({ mitra_id }) => {
-    const m = db.prepare(`SELECT m.nama, m.sobat_id, m.kecamatan, (SELECT GROUP_CONCAT(DISTINCT p.peran) FROM penugasan p WHERE p.kegiatan_id = ? AND p.mitra_id = m.id) AS peran_tugas
-      FROM mitra m WHERE m.id = ?`).get(k.id, mitra_id) as { nama: string; sobat_id: string | null; kecamatan: string | null; peran_tugas: string | null } | undefined;
+  return mitraIds.map(({ mitra_id }) => {
+    const m = db.prepare(`SELECT m.nama, m.sobat_id, m.email, m.kecamatan, (SELECT GROUP_CONCAT(DISTINCT p.peran) FROM penugasan p WHERE p.kegiatan_id = ? AND p.mitra_id = m.id) AS peran_tugas
+      FROM mitra m WHERE m.id = ?`).get(k.id, mitra_id) as { nama: string; sobat_id: string | null; email: string | null; kecamatan: string | null; peran_tugas: string | null } | undefined;
     if (!m) return null;
     const o = otomatis.get(mitra_id);
     const mn = manual.filter((x) => x.mitra_id === mitra_id);
     const g = gab.get(mitra_id);
     return {
-      mitra_id, nama: m.nama, sobat_id: m.sobat_id, kecamatan: m.kecamatan, peran: o?.peran || m.peran_tugas || '',
+      mitra_id, nama: m.nama, sobat_id: m.sobat_id, email: m.email, kecamatan: m.kecamatan, peran: o?.peran || m.peran_tugas || '',
       otomatis: o?.skor ?? null, komponen: o?.komponen ?? null,
       manual: g?.manual ?? null, bintang: mn.length ? Math.round((mn.reduce((a, x) => a + x.nilai, 0) / mn.length) * 10) / 10 : null,
-      penilaian: mn.map((x) => ({ ...x, milikSaya: x.penilai_id === saya.id })),
+      penilaian: mn.map((x) => ({ ...x, milikSaya: x.penilai_id === sayaId })),
       skor: g?.skor ?? null,
     };
   }).filter(<T,>(x: T | null): x is T => x !== null)
     .sort((a, b) => (b.skor ?? -1) - (a.skor ?? -1) || a.nama.localeCompare(b.nama))
     .map((r, i) => ({ ...r, peringkat: r.skor !== null ? i + 1 : null }));
+}
+progres.get('/progres/kegiatan/:id/nilai', batasProgres, (c) => {
+  const k = idKegiatan(c.req.param('id'));
+  const saya = c.get('pengguna');
+  const rows = daftarNilaiKegiatan(k, saya.id);
   return c.json({ nilai: rows, bobot: { kecepatan: 40, frekuensi: 30, volumeCepat: 30, otomatis: 70, manual: 30 }, bolehMenilai: saya.peran === 'admin' || saya.peran === 'operator' });
 });
 
@@ -499,24 +502,21 @@ progres.delete('/progres/kegiatan/:id/nilai/:mitra', (c) => {
 });
 
 /** Mitra unggulan: rata-rata skor dari semua kegiatan yang dinilai — umum atau per Kedeputian */
-progres.get('/progres/unggulan', batasProgres, (c) => {
-  const tahun = Number(c.req.query('tahun')) || new Date().getFullYear();
-  const dep = c.req.query('kedeputian') || '';
-  const peran = c.req.query('peran') || '';
+function daftarUnggulan(tahun: number, dep: string, peran: string) {
   // skor gabungan = 70% otomatis (progres) + 30% penilaian manual admin/operator (lihat view nilai_gabungan)
   const rows = db.prepare(`SELECT n.mitra_id, COALESCE((SELECT GROUP_CONCAT(DISTINCT p.peran) FROM penugasan p WHERE p.kegiatan_id = n.kegiatan_id AND p.mitra_id = n.mitra_id), '') AS peran,
       n.skor, n.otomatis, n.manual, k.id AS kegiatan_id, k.nama AS kegiatan, k.ro, k.mak, k.pok_info,
-      m.nama, m.sobat_id, m.kecamatan, m.status
+      m.nama, m.sobat_id, m.email, m.kecamatan, m.status
     FROM nilai_gabungan n JOIN kegiatan k ON k.id = n.kegiatan_id JOIN mitra m ON m.id = n.mitra_id
     WHERE k.dihapus IS NULL AND m.dihapus IS NULL AND (substr(k.tanggal_mulai,1,4) = ? OR substr(k.tanggal_selesai,1,4) = ?)`).all(String(tahun), String(tahun)) as
-    { mitra_id: number; peran: string; skor: number; otomatis: number | null; manual: number | null; kegiatan_id: number; kegiatan: string; ro: string | null; mak: string | null; pok_info: string | null; nama: string; sobat_id: string | null; kecamatan: string | null; status: string }[];
-  const peta = new Map<number, { mitra_id: number; nama: string; sobat_id: string | null; kecamatan: string | null; status: string; skor: number[]; kegiatan: { id: number; nama: string; skor: number; otomatis: number | null; manual: number | null; peran: string }[]; kedeputian: Set<string> }>();
+    { mitra_id: number; peran: string; skor: number; otomatis: number | null; manual: number | null; kegiatan_id: number; kegiatan: string; ro: string | null; mak: string | null; pok_info: string | null; nama: string; sobat_id: string | null; email: string | null; kecamatan: string | null; status: string }[];
+  const peta = new Map<number, { mitra_id: number; nama: string; sobat_id: string | null; email: string | null; kecamatan: string | null; status: string; skor: number[]; kegiatan: { id: number; nama: string; skor: number; otomatis: number | null; manual: number | null; peran: string }[]; kedeputian: Set<string> }>();
   for (const r of rows) {
     const ro = r.ro ?? roDariMak(r.mak ?? (r.pok_info ? JSON.parse(r.pok_info).mak : null));
     const d = kedeputianDariRo(ro);
     if (dep && d?.kode !== dep) continue;
     if (peran && !r.peran.split(',').includes(peran)) continue;
-    const g = peta.get(r.mitra_id) ?? { mitra_id: r.mitra_id, nama: r.nama, sobat_id: r.sobat_id, kecamatan: r.kecamatan, status: r.status, skor: [], kegiatan: [], kedeputian: new Set() };
+    const g = peta.get(r.mitra_id) ?? { mitra_id: r.mitra_id, nama: r.nama, sobat_id: r.sobat_id, email: r.email, kecamatan: r.kecamatan, status: r.status, skor: [], kegiatan: [], kedeputian: new Set() };
     g.skor.push(r.skor); g.kegiatan.push({ id: r.kegiatan_id, nama: r.kegiatan, skor: r.skor, otomatis: r.otomatis, manual: r.manual, peran: r.peran });
     if (d) g.kedeputian.add(d.nama);
     peta.set(r.mitra_id, g);
@@ -528,12 +528,65 @@ progres.get('/progres/unggulan', batasProgres, (c) => {
     return { ...g, kedeputian: [...g.kedeputian], rata: Math.round(rata * 10) / 10, nilai: Math.round(nilai * 10) / 10, jumlahKegiatan: g.skor.length, skor: undefined };
   }).sort((a, b) => b.nilai - a.nilai);
   const ambangAtas = daftar.length ? daftar[Math.max(0, Math.ceil(daftar.length * 0.2) - 1)].nilai : 0;
-  catat(c.get('pengguna').nama, 'Lihat mitra unggulan', `${tahun}${dep ? ` · ${dep}` : ''}: ${daftar.length} mitra`);
-  return c.json({
-    tahun, kedeputianDipilih: dep || null,
-    kedeputian: KEDEPUTIAN.map(({ kode, nama }) => ({ kode, nama })),
-    mitra: daftar.map((m, i) => ({ ...m, peringkat: i + 1, unggulan: m.nilai >= Math.max(65, ambangAtas) })),
-  });
+  return daftar.map((m, i) => ({ ...m, peringkat: i + 1, unggulan: m.nilai >= Math.max(65, ambangAtas) }));
+}
+progres.get('/progres/unggulan', batasProgres, (c) => {
+  const tahun = Number(c.req.query('tahun')) || new Date().getFullYear();
+  const dep = c.req.query('kedeputian') || '';
+  const mitra = daftarUnggulan(tahun, dep, c.req.query('peran') || '');
+  catat(c.get('pengguna').nama, 'Lihat mitra unggulan', `${tahun}${dep ? ` · ${dep}` : ''}: ${mitra.length} mitra`);
+  return c.json({ tahun, kedeputianDipilih: dep || null, kedeputian: KEDEPUTIAN.map(({ kode, nama }) => ({ kode, nama })), mitra });
+});
+
+/* ---------- Ekspor penilaian (untuk diunggah kembali ke web Manajemen Mitra BPS) ----------
+   Judul kolom di BARIS PERTAMA (tanpa judul laporan) agar mudah dipetakan saat unggah.
+   Nilai tersedia dalam skala 0–100 dan 1–5. */
+const skala5 = (skor: number | null) => (skor === null ? null : Math.max(1, Math.min(5, Math.round(1 + skor / 25))));
+const rata = (v: number[]) => (v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null);
+
+progres.get('/progres/kegiatan/:id/nilai/excel', batasProgres, async (c) => {
+  const p = c.get('pengguna');
+  if (!bolehEkspor(p)) throw new GagalError(PESAN_TANPA_IZIN_EKSPOR, 403);
+  const k = idKegiatan(c.req.param('id'));
+  const rows = daftarNilaiKegiatan(k, p.id).filter((r) => r.skor !== null || c.req.query('semua') === '1').map((r) => ({
+    peringkat: r.peringkat, sobat_id: r.sobat_id ?? '', nama: r.nama, email: r.email ?? '', posisi: r.peran, kegiatan: k.nama,
+    nilai100: r.skor, nilai5: skala5(r.skor), otomatis: r.otomatis, manual: r.manual,
+    ketepatan: rata(r.penilaian.map((x) => x.ketepatan)), kualitas: rata(r.penilaian.map((x) => x.kualitas)), sikap: rata(r.penilaian.map((x) => x.sikap)),
+    penilai: r.penilaian.map((x) => x.penilai_nama).join(', '),
+    catatan: r.penilaian.filter((x) => x.catatan).map((x) => `${x.penilai_nama}: ${x.catatan}`).join(' | '),
+  }));
+  const buf = await buatExcel('Penilaian Mitra', [
+    { judul: 'Peringkat', kunci: 'peringkat', lebar: 10 }, { judul: 'Sobat ID', kunci: 'sobat_id', lebar: 16 }, { judul: 'Nama', kunci: 'nama', lebar: 28 },
+    { judul: 'Email', kunci: 'email', lebar: 28 }, { judul: 'Posisi', kunci: 'posisi', lebar: 12 }, { judul: 'Kegiatan', kunci: 'kegiatan', lebar: 30 },
+    { judul: 'Nilai (0-100)', kunci: 'nilai100', lebar: 12 }, { judul: 'Nilai (1-5)', kunci: 'nilai5', lebar: 11 },
+    { judul: 'Skor Otomatis', kunci: 'otomatis', lebar: 13 }, { judul: 'Skor Manual', kunci: 'manual', lebar: 12 },
+    { judul: 'Ketepatan Waktu (1-5)', kunci: 'ketepatan', lebar: 14 }, { judul: 'Kualitas Data (1-5)', kunci: 'kualitas', lebar: 14 },
+    { judul: 'Sikap & Komunikasi (1-5)', kunci: 'sikap', lebar: 14 }, { judul: 'Penilai', kunci: 'penilai', lebar: 24 }, { judul: 'Catatan', kunci: 'catatan', lebar: 40 },
+  ], rows);
+  catat(p.nama, 'Unduh penilaian mitra', `${k.nama}: ${rows.length} mitra`);
+  return unduh(c, buf, `Penilaian Mitra ${k.nama}.xlsx`);
+});
+
+progres.get('/progres/unggulan/excel', batasProgres, async (c) => {
+  const p = c.get('pengguna');
+  if (!bolehEkspor(p)) throw new GagalError(PESAN_TANPA_IZIN_EKSPOR, 403);
+  const tahun = Number(c.req.query('tahun')) || new Date().getFullYear();
+  const dep = c.req.query('kedeputian') || '';
+  const nmDep = KEDEPUTIAN.find((d) => d.kode === dep)?.nama;
+  const rows = daftarUnggulan(tahun, dep, '').map((m) => ({
+    peringkat: m.peringkat, sobat_id: m.sobat_id ?? '', nama: m.nama, email: m.email ?? '', kecamatan: m.kecamatan ?? '',
+    nilai100: m.nilai, nilai5: skala5(m.nilai), rata: m.rata, jumlah: m.jumlahKegiatan, unggulan: m.unggulan ? 'Ya' : 'Tidak',
+    kedeputian: m.kedeputian.join(', '), kegiatan: m.kegiatan.map((k) => `${k.nama} (${k.skor})`).join('; '),
+  }));
+  const buf = await buatExcel('Penilaian Mitra', [
+    { judul: 'Peringkat', kunci: 'peringkat', lebar: 10 }, { judul: 'Sobat ID', kunci: 'sobat_id', lebar: 16 }, { judul: 'Nama', kunci: 'nama', lebar: 28 },
+    { judul: 'Email', kunci: 'email', lebar: 28 }, { judul: 'Kecamatan', kunci: 'kecamatan', lebar: 18 },
+    { judul: 'Nilai (0-100)', kunci: 'nilai100', lebar: 12 }, { judul: 'Nilai (1-5)', kunci: 'nilai5', lebar: 11 }, { judul: 'Rata-rata Skor', kunci: 'rata', lebar: 12 },
+    { judul: 'Jumlah Kegiatan Dinilai', kunci: 'jumlah', lebar: 12 }, { judul: 'Unggulan', kunci: 'unggulan', lebar: 10 },
+    { judul: 'Kedeputian', kunci: 'kedeputian', lebar: 26 }, { judul: 'Kegiatan (skor)', kunci: 'kegiatan', lebar: 50 },
+  ], rows);
+  catat(p.nama, 'Unduh mitra unggulan', `${tahun}${nmDep ? ` · ${nmDep}` : ''}: ${rows.length} mitra`);
+  return unduh(c, buf, `Penilaian Mitra ${tahun}${nmDep ? ` ${nmDep}` : ''}.xlsx`);
 });
 
 /** Impor manual file rekap (CSV/Excel) untuk satu kegiatan */
